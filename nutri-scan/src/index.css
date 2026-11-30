@@ -1,0 +1,138 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    background-color: #f8fafc;
+  }
+
+  body {
+    @apply min-h-screen bg-slate-50 font-sans text-slate-900 antialiased;
+    min-height: 100dvh;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button,
+  [role='button'],
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  ::selection {
+    @apply bg-marca-200 text-marca-900;
+  }
+}
+
+@layer components {
+  /* Contenedor móvil: máximo 480 px y centrado en escritorio. */
+  .contenedor-app {
+    @apply mx-auto w-full max-w-[480px] px-4;
+  }
+
+  .tarjeta {
+    @apply rounded-3xl border border-slate-200/80 bg-white p-5 shadow-tarjeta;
+  }
+
+  /* Todos los controles principales mantienen una altura mínima de 44 px. */
+  .boton-primario {
+    @apply inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-marca-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-marca-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .boton-secundario {
+    @apply inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .campo-base {
+    @apply min-h-11 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-marca-500 focus:outline-none focus:ring-2 focus:ring-marca-200;
+  }
+
+  .etiqueta-campo {
+    @apply mb-1.5 block text-sm font-medium text-slate-700;
+  }
+
+  /* Control deslizante de ritmo semanal con pista personalizada. */
+  .slider-ritmo {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 2.75rem;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .slider-ritmo::-webkit-slider-runnable-track {
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: transparent;
+  }
+
+  .slider-ritmo::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: -0.5rem;
+    border: 3px solid #059669;
+    border-radius: 9999px;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+  }
+
+  .slider-ritmo::-moz-range-track {
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: transparent;
+  }
+
+  .slider-ritmo::-moz-range-thumb {
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 3px solid #059669;
+    border-radius: 9999px;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+  }
+
+  .slider-ritmo:focus-visible {
+    outline: 2px solid #10b981;
+    outline-offset: 4px;
+    border-radius: 9999px;
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .pt-safe {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+
+  .scrollbar-oculta {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .scrollbar-oculta::-webkit-scrollbar {
+    display: none;
+  }
+}

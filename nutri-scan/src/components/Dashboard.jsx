@@ -1,0 +1,562 @@
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  ScanLine,
+  Trash2,
+  UtensilsCrossed,
+} from 'lucide-react';
+import MealEditorModal from './MealEditorModal';
+import {
+  calcularTotalesComidas,
+  ordenarComidasPorHora,
+} from '../utils/mealUtils';
+import {
+  etiquetaFecha,
+  formatearFechaLarga,
+  formatearHora,
+  obtenerFechaLocalISO,
+  sumarDias,
+} from '../utils/dateUtils';
+
+const ESTILOS_MACRO = {
+  proteinas: {
+    barra: 'bg-emerald-500',
+    fondo: 'bg-emerald-100',
+    texto: 'text-emerald-700',
+  },
+  carbohidratos: {
+    barra: 'bg-sky-500',
+    fondo: 'bg-sky-100',
+    texto: 'text-sky-700',
+  },
+  grasas: {
+    barra: 'bg-amber-500',
+    fondo: 'bg-amber-100',
+    texto: 'text-amber-700',
+  },
+};
+
+function formatearGramos(valor) {
+  const numero = Number(valor);
+  if (!Number.isFinite(numero)) return '0';
+
+  return new Intl.NumberFormat('es-ES', {
+    maximumFractionDigits: 1,
+  }).format(numero);
+}
+
+function BarraMacro({ etiqueta, consumido, meta, tipo }) {
+  const objetivo = Math.max(0, Number(meta) || 0);
+  const valor = Math.max(0, Number(consumido) || 0);
+  const porcentaje = objetivo > 0 ? Math.min(100, (valor / objetivo) * 100) : 0;
+  const estilos = ESTILOS_MACRO[tipo] || ESTILOS_MACRO.proteinas;
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="font-medium text-slate-700">{etiqueta}</span>
+        <span className="text-xs text-slate-500">
+          <strong className="font-semibold text-slate-700">
+            {formatearGramos(valor)}
+          </strong>{' '}
+          / {formatearGramos(objetivo)} g
+        </span>
+      </div>
+
+      <div
+        role="progressbar"
+        aria-label={`${etiqueta}: ${formatearGramos(valor)} de ${formatearGramos(
+          objetivo
+        )} gramos`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(porcentaje)}
+        className={`mt-1.5 h-2.5 overflow-hidden rounded-full ${estilos.fondo}`}
+      >
+        <div
+          className={`h-full rounded-full ${estilos.barra} transition-all duration-500`}
+          style={{ width: `${porcentaje}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Dashboard({
+  plan,
+  comidas = [],
+  fecha,
+  onCambiarFecha,
+  onGuardarComida,
+  onEliminarComida,
+  onAbrirEscaner,
+}) {
+  const [editor, setEditor] = useState(null);
+  const [comidaAEliminar, setComidaAEliminar] = useState(null);
+
+  const hoyISO = obtenerFechaLocalISO();
+  const ayerISO = obtenerFechaLocalISO(sumarDias(new Date(), -1));
+  const planSeguro = plan || {};
+  const macrosMeta = planSeguro.macros || {
+    proteinas_g: 0,
+    carbohidratos_g: 0,
+    grasas_g: 0,
+  };
+
+  const comidasDelDia = Array.isArray(comidas) ? comidas : [];
+  const comidasOrdenadas = ordenarComidasPorHora(comidasDelDia);
+  const totales = calcularTotalesComidas(comidasDelDia);
+
+  const objetivoCalorico = Math.max(0, Number(planSeguro.caloriasObjetivo) || 0);
+  const porcentajeCalorias =
+    objetivoCalorico > 0 ? (totales.calorias / objetivoCalorico) * 100 : 0;
+  const porcentajeVisual = Math.min(100, Math.max(0, porcentajeCalorias));
+  const restantes = objetivoCalorico - totales.calorias;
+  const colorAnillo =
+    porcentajeCalorias > 110
+      ? '#e11d48'
+      : porcentajeCalorias > 100
+        ? '#d97706'
+        : '#059669';
+  const circunferencia = 2 * Math.PI * 52;
+  const desplazamiento = circunferencia * (1 - porcentajeVisual / 100);
+  const etiquetaDia = etiquetaFecha(fecha);
+  const esDiaRelativo = etiquetaDia === 'Hoy' || etiquetaDia === 'Ayer';
+  const fechaLarga = formatearFechaLarga(fecha);
+
+  const irADia = (delta) => {
+    const nuevaFecha = sumarDias(fecha, delta);
+    if (nuevaFecha) onCambiarFecha?.(obtenerFechaLocalISO(nuevaFecha));
+  };
+
+  const guardarComida = (comida) => {
+    onGuardarComida?.(comida);
+    setEditor(null);
+  };
+
+  const confirmarEliminacion = () => {
+    if (comidaAEliminar) onEliminarComida?.(comidaAEliminar.id);
+    setComidaAEliminar(null);
+  };
+
+  return (
+    <>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-marca-600">
+            Resumen diario
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+            Tu día
+          </h1>
+        </div>
+
+        <button
+          type="button"
+          onClick={onAbrirEscaner}
+          className="flex min-h-11 items-center gap-1.5 rounded-2xl bg-marca-600 px-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-marca-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 focus-visible:ring-offset-2"
+        >
+          <Plus size={18} aria-hidden="true" />
+          Añadir
+        </button>
+      </div>
+
+      <section className="tarjeta mt-4 p-4" aria-label="Selección de fecha">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onCambiarFecha?.(hoyISO)}
+            aria-pressed={fecha === hoyISO}
+            className={`min-h-11 rounded-2xl px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+              fecha === hoyISO
+                ? 'bg-marca-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Hoy
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCambiarFecha?.(ayerISO)}
+            aria-pressed={fecha === ayerISO}
+            className={`min-h-11 rounded-2xl px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+              fecha === ayerISO
+                ? 'bg-marca-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Ayer
+          </button>
+
+          <label className="ml-auto flex min-h-11 items-center gap-2 rounded-2xl border border-slate-300 bg-white px-3 text-sm text-slate-600 focus-within:border-marca-500 focus-within:ring-2 focus-within:ring-marca-200">
+            <CalendarDays size={18} className="shrink-0" aria-hidden="true" />
+            <span className="sr-only">Seleccionar fecha</span>
+            <input
+              type="date"
+              value={fecha}
+              max={hoyISO}
+              onChange={(evento) => {
+                const valor = evento.target.value;
+                if (!valor) return;
+                onCambiarFecha?.(valor > hoyISO ? hoyISO : valor);
+              }}
+              className="min-h-11 w-[8.6rem] bg-transparent text-sm text-slate-700 outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              {esDiaRelativo ? etiquetaDia : 'Fecha seleccionada'}
+            </p>
+            <p className="truncate text-sm font-medium text-slate-700">
+              {fechaLarga}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 gap-1">
+            <button
+              type="button"
+              onClick={() => irADia(-1)}
+              aria-label="Día anterior"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+            >
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => irADia(1)}
+              disabled={fecha >= hoyISO}
+              aria-label="Día siguiente"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <ChevronRight size={20} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="tarjeta mt-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              Calorías
+            </p>
+            <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900">
+              Progreso diario
+            </h2>
+          </div>
+
+          <span className="rounded-full bg-marca-50 px-3 py-1 text-[11px] font-semibold text-marca-700 ring-1 ring-inset ring-marca-200">
+            {planSeguro.etiquetaObjetivo || 'Objetivo'}
+          </span>
+        </div>
+
+        <div className="mt-4 flex items-center gap-4">
+          <div
+            className="relative h-32 w-32 shrink-0"
+            role="img"
+            aria-label={`${totales.calorias} de ${objetivoCalorico} kcal consumidas`}
+          >
+            <svg viewBox="0 0 120 120" className="h-32 w-32 -rotate-90" aria-hidden="true">
+              <circle
+                cx="60"
+                cy="60"
+                r="52"
+                fill="none"
+                stroke="#e2e8f0"
+                strokeWidth="10"
+              />
+              <circle
+                cx="60"
+                cy="60"
+                r="52"
+                fill="none"
+                stroke={colorAnillo}
+                strokeWidth="10"
+                strokeLinecap="round"
+                strokeDasharray={circunferencia}
+                strokeDashoffset={desplazamiento}
+                className="transition-all duration-500"
+              />
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
+              <span className="text-2xl font-bold leading-none text-slate-900">
+                {totales.calorias}
+              </span>
+              <span className="mt-1 text-[11px] leading-4 text-slate-500">
+                de {objetivoCalorico} kcal
+              </span>
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p
+              className={`text-sm font-semibold ${
+                restantes >= 0 ? 'text-marca-700' : 'text-rose-600'
+              }`}
+            >
+              {restantes >= 0
+                ? `Te quedan ${restantes} kcal`
+                : `Excedido por ${Math.abs(restantes)} kcal`}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              {Math.round(porcentajeCalorias)}% del objetivo diario.
+            </p>
+
+            <dl className="mt-3 space-y-1 text-xs text-slate-500">
+              <div className="flex items-center justify-between gap-2">
+                <dt>Gasto total (TDEE)</dt>
+                <dd className="font-semibold text-slate-700">
+                  {Math.round(Number(planSeguro.tdee) || 0)} kcal
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt>Cardio / NEAT</dt>
+                <dd className="font-semibold text-slate-700">
+                  +{Math.round(Number(planSeguro.kcalCardio) || 0)} kcal
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <button type="button" onClick={onAbrirEscaner} className="boton-primario mt-4">
+          <ScanLine size={18} aria-hidden="true" />
+          Escanear comida
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditor({ modo: 'nueva', comida: null })}
+          className="boton-secundario mt-2"
+        >
+          <Plus size={18} aria-hidden="true" />
+          Introducir manualmente
+        </button>
+      </section>
+
+      <section className="tarjeta mt-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900">
+            Macronutrientes
+          </h2>
+          <span className="text-[11px] font-medium text-slate-400">
+            Consumido / meta
+          </span>
+        </div>
+
+        <div className="mt-4 space-y-4">
+          <BarraMacro
+            etiqueta="Proteínas"
+            consumido={totales.proteinas}
+            meta={macrosMeta.proteinas_g}
+            tipo="proteinas"
+          />
+          <BarraMacro
+            etiqueta="Carbohidratos"
+            consumido={totales.carbohidratos}
+            meta={macrosMeta.carbohidratos_g}
+            tipo="carbohidratos"
+          />
+          <BarraMacro
+            etiqueta="Grasas"
+            consumido={totales.grasas}
+            meta={macrosMeta.grasas_g}
+            tipo="grasas"
+          />
+        </div>
+      </section>
+
+      <section className="mt-5">
+        <div className="flex items-center justify-between gap-3 px-1">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900">
+              Comidas del día
+            </h2>
+            <p className="text-xs text-slate-500">
+              {comidasOrdenadas.length === 0
+                ? 'Todavía no hay registros'
+                : `${comidasOrdenadas.length} ${
+                    comidasOrdenadas.length === 1 ? 'comida registrada' : 'comidas registradas'
+                  }`}
+            </p>
+          </div>
+
+          {comidasOrdenadas.length > 0 ? (
+            <button
+              type="button"
+              onClick={onAbrirEscaner}
+              className="flex min-h-11 items-center gap-1 rounded-2xl bg-white px-3 text-sm font-semibold text-marca-700 ring-1 ring-inset ring-slate-200 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+            >
+              <Plus size={18} aria-hidden="true" />
+              Añadir
+            </button>
+          ) : null}
+        </div>
+
+        {comidasOrdenadas.length === 0 ? (
+          <div className="tarjeta mt-3 flex flex-col items-center px-6 py-8 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <UtensilsCrossed size={26} aria-hidden="true" />
+            </div>
+            <h3 className="mt-3 text-sm font-semibold text-slate-900">
+              Sin comidas registradas
+            </h3>
+            <p className="mt-1 max-w-[18rem] text-xs leading-5 text-slate-500">
+              Escanea un plato con la cámara o introduce los valores manualmente
+              para empezar el día.
+            </p>
+            <button type="button" onClick={onAbrirEscaner} className="boton-primario mt-4">
+              <ScanLine size={18} aria-hidden="true" />
+              Escanear comida
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditor({ modo: 'nueva', comida: null })}
+              className="boton-secundario mt-2"
+            >
+              <Plus size={18} aria-hidden="true" />
+              Introducir manualmente
+            </button>
+          </div>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {comidasOrdenadas.map((comida) => (
+              <li key={comida.id} className="tarjeta p-4">
+                <div className="flex gap-3">
+                  {comida.imagen ? (
+                    <img
+                      src={comida.imagen}
+                      alt={`Foto de ${comida.nombre}`}
+                      className="h-16 w-16 shrink-0 rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                      <UtensilsCrossed size={24} aria-hidden="true" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold text-slate-900">
+                          {comida.nombre}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          {formatearHora(comida.creadoEn)}
+                        </p>
+                      </div>
+
+                      <span className="shrink-0 text-sm font-bold text-slate-900">
+                        {Math.round(Number(comida.calorias) || 0)}{' '}
+                        <span className="text-xs font-medium text-slate-400">kcal</span>
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-xs text-slate-500">
+                      P {formatearGramos(comida.proteinas)} g · C{' '}
+                      {formatearGramos(comida.carbohidratos)} g · G{' '}
+                      {formatearGramos(comida.grasas)} g
+                    </p>
+
+                    {comida.nota ? (
+                      <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-slate-400">
+                        {comida.nota}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-end gap-1 border-t border-slate-100 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditor({ modo: 'editar', comida })}
+                    className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComidaAEliminar(comida)}
+                    className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    Eliminar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <MealEditorModal
+        abierto={Boolean(editor)}
+        modo={editor?.modo || 'nueva'}
+        comidaInicial={editor?.comida || null}
+        fecha={fecha}
+        onCerrar={() => setEditor(null)}
+        onGuardar={guardarComida}
+      />
+
+      {comidaAEliminar ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          onClick={(evento) => {
+            if (evento.target === evento.currentTarget) setComidaAEliminar(null);
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="eliminar-comida-titulo"
+            className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl"
+            onClick={(evento) => evento.stopPropagation()}
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+              <AlertTriangle size={22} aria-hidden="true" />
+            </div>
+            <h2
+              id="eliminar-comida-titulo"
+              className="mt-3 text-lg font-bold tracking-tight text-slate-900"
+            >
+              Eliminar comida
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              ¿Seguro que quieres eliminar <strong>{comidaAEliminar.nombre}</strong>?
+              Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setComidaAEliminar(null)}
+                className="boton-secundario"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarEliminacion}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 text-sm font-semibold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
+              >
+                <Trash2 size={18} aria-hidden="true" />
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export default Dashboard;
