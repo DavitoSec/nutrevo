@@ -377,6 +377,10 @@ export function normalizarRespuestaIA(texto) {
     throw new Error('La respuesta de la IA no contiene un JSON válido.');
   }
 
+  if (Array.isArray(crudo) && crudo.length === 1 && crudo[0] && typeof crudo[0] === 'object') {
+    crudo = crudo[0];
+  }
+
   if (!crudo || typeof crudo !== 'object' || Array.isArray(crudo)) {
     throw new Error('La respuesta de la IA no tiene la estructura esperada.');
   }
@@ -412,7 +416,12 @@ function extraerTextoRespuesta(respuestaJson, proveedor) {
     const partes = respuestaJson?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(partes)) return '';
 
-    return partes
+    // En modelos con razonamiento (thinking), ignoramos las partes internas de
+    // pensamiento para no contaminar ni truncar el JSON final.
+    const partesFinales = partes.filter((parte) => !parte?.thought);
+    const origen = partesFinales.length > 0 ? partesFinales : partes;
+
+    return origen
       .map((parte) => (typeof parte?.text === 'string' ? parte.text : ''))
       .filter(Boolean)
       .join('\n')
@@ -503,8 +512,29 @@ async function llamarGemini({ clave, modelo, imagen, nota, senal }) {
       ],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 700,
+        maxOutputTokens: 4096,
         responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            dish_name: { type: 'STRING' },
+            estimated_calories: { type: 'NUMBER' },
+            protein_g: { type: 'NUMBER' },
+            carbs_g: { type: 'NUMBER' },
+            fat_g: { type: 'NUMBER' },
+            confidence: { type: 'STRING' },
+            notes: { type: 'STRING' },
+          },
+          required: [
+            'dish_name',
+            'estimated_calories',
+            'protein_g',
+            'carbs_g',
+            'fat_g',
+            'confidence',
+            'notes',
+          ],
+        },
       },
     }),
     signal: senal,
@@ -676,7 +706,22 @@ export async function analizarComida({
 
     try {
       datos = normalizarRespuestaIA(texto);
-    } catch {
+    } catch (errorFormato) {
+      const razonFin = json?.candidates?.[0]?.finishReason;
+      console.warn('No se pudo interpretar la respuesta JSON de la IA.', {
+        proveedor: proveedorFinal,
+        modelo: modeloFinal,
+        razonFin,
+        motivo: errorFormato?.message,
+      });
+
+      if (razonFin === 'MAX_TOKENS') {
+        return crearFallo(
+          'La respuesta de la IA se cortó antes de completarse. Inténtalo de nuevo o introduce los datos manualmente.',
+          'FORMATO_INVALIDO'
+        );
+      }
+
       return crearFallo(
         'La IA devolvió un formato que no se pudo interpretar. Puedes introducir los datos manualmente.',
         'FORMATO_INVALIDO'
