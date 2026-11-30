@@ -3,6 +3,49 @@
  * Mantienen un formato estable para localStorage y para los respaldos.
  */
 
+import { emparejarIngrediente } from '../data/bdNutricional100g.js';
+
+export const TOMAS_COMIDA = Object.freeze([
+  'Desayuno',
+  'Comida',
+  'Cena',
+  'Snack',
+]);
+
+/**
+ * Determina la toma predeterminada según la hora local:
+ * - Hasta 11:30 -> "Desayuno"
+ * - 11:31 a 16:30 -> "Comida"
+ * - Desde 19:30 -> "Cena"
+ * - Resto de horas -> "Snack"
+ *
+ * @param {Date|string} fecha
+ * @returns {'Desayuno'|'Comida'|'Cena'|'Snack'}
+ */
+export function obtenerTomaPorHora(fecha = new Date()) {
+  const base = fecha instanceof Date ? fecha : new Date(fecha);
+  const valida = Number.isNaN(base.getTime()) ? new Date() : base;
+  const minutos = valida.getHours() * 60 + valida.getMinutes();
+
+  if (minutos <= 11 * 60 + 30) return 'Desayuno';
+  if (minutos <= 16 * 60 + 30) return 'Comida';
+  if (minutos >= 19 * 60 + 30) return 'Cena';
+  return 'Snack';
+}
+
+/**
+ * Normaliza la etiqueta de toma conservando compatibilidad con registros antiguos.
+ *
+ * @param {string} toma
+ * @param {Date|string} fechaFallback
+ * @returns {'Desayuno'|'Comida'|'Cena'|'Snack'}
+ */
+export function normalizarToma(toma, fechaFallback = new Date()) {
+  const limpia = String(toma || '').trim().toLowerCase();
+  const encontrada = TOMAS_COMIDA.find((t) => t.toLowerCase() === limpia);
+  return encontrada || obtenerTomaPorHora(fechaFallback);
+}
+
 function aNumero(valor) {
   const numero = typeof valor === 'number' ? valor : Number(valor);
   return Number.isFinite(numero) ? numero : 0;
@@ -45,14 +88,16 @@ export function crearIdComida() {
  */
 export function normalizarComida(comida = {}) {
   const fecha = new Date(comida.creadoEn);
+  const fechaValida = Number.isNaN(fecha.getTime()) ? new Date() : fecha;
 
-  return {
+  const base = {
     id:
       typeof comida.id === 'string' && comida.id.trim()
         ? comida.id
         : crearIdComida(),
     nombre:
       String(comida.nombre || '').trim().slice(0, 160) || 'Comida sin nombre',
+    toma: normalizarToma(comida.toma ?? comida.momento, fechaValida),
     calorias: Math.max(0, Math.round(aNumero(comida.calorias))),
     proteinas: Math.max(0, redondearUnDecimal(aNumero(comida.proteinas))),
     carbohidratos: Math.max(
@@ -65,10 +110,14 @@ export function normalizarComida(comida = {}) {
         ? comida.imagen
         : null,
     nota: String(comida.nota || '').trim().slice(0, 500),
-    creadoEn: Number.isNaN(fecha.getTime())
-      ? new Date().toISOString()
-      : fecha.toISOString(),
+    creadoEn: fechaValida.toISOString(),
   };
+
+  if (Array.isArray(comida.ingredientes) && comida.ingredientes.length > 0) {
+    base.ingredientes = normalizarListaIngredientes(comida.ingredientes);
+  }
+
+  return base;
 }
 
 /**
@@ -118,9 +167,300 @@ export function ordenarComidasPorHora(comidas = []) {
   });
 }
 
+/**
+ * Normaliza un plato favorito para guardarlo en localStorage y respaldos.
+ *
+ * @param {object} favorito
+ * @returns {object}
+ */
+export function normalizarFavorito(favorito = {}) {
+  const base = normalizarComida(favorito);
+
+  return {
+    ...base,
+    id:
+      typeof favorito.id === 'string' && favorito.id.trim()
+        ? favorito.id
+        : `fav-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  };
+}
+
+/**
+ * Ordena los platos favoritos del más reciente al más antiguo.
+ *
+ * @param {Array<object>} favoritos
+ * @returns {Array<object>}
+ */
+export function ordenarFavoritos(favoritos = []) {
+  return [...(Array.isArray(favoritos) ? favoritos : [])].sort((a, b) => {
+    const fechaA = new Date(a?.creadoEn).getTime();
+    const fechaB = new Date(b?.creadoEn).getTime();
+
+    if (Number.isNaN(fechaA) && Number.isNaN(fechaB)) return 0;
+    if (Number.isNaN(fechaA)) return 1;
+    if (Number.isNaN(fechaB)) return -1;
+
+    return fechaB - fechaA;
+  });
+}
+
+/**
+ * Calcula calorías y macronutrientes de un alimento para un peso en gramos.
+ *
+ * @param {{ calorias100g: number, proteinas100g: number, carbohidratos100g: number, grasas100g: number }} alimento
+ * @param {number} gramos
+ * @returns {{ gramos: number, calorias: number, proteinas: number, carbohidratos: number, grasas: number }}
+ */
+export function calcularNutrientesPorGramos(alimento = {}, gramos = 0) {
+  const peso = Math.max(0, aNumero(gramos));
+  const factor = peso / 100;
+
+  return {
+    gramos: redondearUnDecimal(peso),
+    calorias: Math.max(0, Math.round(aNumero(alimento.calorias100g) * factor)),
+    proteinas: Math.max(
+      0,
+      redondearUnDecimal(aNumero(alimento.proteinas100g) * factor)
+    ),
+    carbohidratos: Math.max(
+      0,
+      redondearUnDecimal(aNumero(alimento.carbohidratos100g) * factor)
+    ),
+    grasas: Math.max(0, redondearUnDecimal(aNumero(alimento.grasas100g) * factor)),
+  };
+}
+
+/**
+ * Normaliza un ingrediente individual vinculado al catálogo BEDCA/USDA.
+ *
+ * @param {object} ingrediente
+ * @param {number} indice
+ * @returns {object}
+ */
+export function normalizarIngrediente(ingrediente = {}, indice = 0) {
+  const gramos = Math.max(0, redondearUnDecimal(aNumero(ingrediente.gramos ?? ingrediente.grams)));
+  const calorias100g = Math.max(
+    0,
+    aNumero(ingrediente.calorias_100g ?? ingrediente.calorias100g)
+  );
+  const proteinas100g = Math.max(
+    0,
+    aNumero(ingrediente.proteinas_100g ?? ingrediente.proteinas100g)
+  );
+  const carbohidratos100g = Math.max(
+    0,
+    aNumero(ingrediente.carbohidratos_100g ?? ingrediente.carbohidratos100g)
+  );
+  const grasas100g = Math.max(
+    0,
+    aNumero(ingrediente.grasas_100g ?? ingrediente.grasas100g)
+  );
+
+  const estadoMatch =
+    ingrediente.estadoMatch === 'coincidencia' || ingrediente.alimentoId
+      ? 'coincidencia'
+      : 'sin_coincidencia';
+
+  return {
+    id:
+      typeof ingrediente.id === 'string' && ingrediente.id.trim()
+        ? ingrediente.id
+        : `ing-${Date.now()}-${indice}-${Math.random().toString(36).slice(2, 6)}`,
+    alimentoId: ingrediente.alimentoId || null,
+    nombre:
+      String(ingrediente.nombre || ingrediente.name || 'Ingrediente')
+        .trim()
+        .slice(0, 120) || 'Ingrediente',
+    nombreCatalogo: String(ingrediente.nombreCatalogo || '').trim().slice(0, 120),
+    fuente: String(ingrediente.fuente || (estadoMatch === 'coincidencia' ? 'BEDCA' : 'Sin coincidencia')).trim(),
+    gramos,
+    calorias_100g: calorias100g,
+    proteinas_100g: redondearUnDecimal(proteinas100g),
+    carbohidratos_100g: redondearUnDecimal(carbohidratos100g),
+    grasas_100g: redondearUnDecimal(grasas100g),
+    estadoMatch,
+    notas: String(ingrediente.notas || ingrediente.notes || '').trim().slice(0, 200),
+  };
+}
+
+/**
+ * Normaliza un listado de ingredientes.
+ *
+ * @param {Array<object>} ingredientes
+ * @returns {Array<object>}
+ */
+export function normalizarListaIngredientes(ingredientes = []) {
+  if (!Array.isArray(ingredientes)) return [];
+  return ingredientes
+    .filter((item) => item && typeof item === 'object')
+    .slice(0, 25)
+    .map((item, idx) => normalizarIngrediente(item, idx));
+}
+
+/**
+ * Calcula los nutrientes de un ingrediente a partir de su gramaje y valores por 100 g.
+ *
+ * @param {object} ingrediente
+ * @returns {{ calorias: number, proteinas: number, carbohidratos: number, grasas: number }}
+ */
+export function calcularValoresIngrediente(ingrediente = {}) {
+  const gramos = Math.max(0, aNumero(ingrediente.gramos));
+  const factor = gramos / 100;
+
+  return {
+    calorias: Math.max(
+      0,
+      Math.round(aNumero(ingrediente.calorias_100g ?? ingrediente.calorias100g) * factor)
+    ),
+    proteinas: Math.max(
+      0,
+      redondearUnDecimal(
+        aNumero(ingrediente.proteinas_100g ?? ingrediente.proteinas100g) * factor
+      )
+    ),
+    carbohidratos: Math.max(
+      0,
+      redondearUnDecimal(
+        aNumero(ingrediente.carbohidratos_100g ?? ingrediente.carbohidratos100g) * factor
+      )
+    ),
+    grasas: Math.max(
+      0,
+      redondearUnDecimal(
+        aNumero(ingrediente.grasas_100g ?? ingrediente.grasas100g) * factor
+      )
+    ),
+  };
+}
+
+/**
+ * Suma calorías y macronutrientes totales de una lista de ingredientes.
+ *
+ * @param {Array<object>} ingredientes
+ * @returns {{
+ *   calorias: number,
+ *   proteinas: number,
+ *   carbohidratos: number,
+ *   grasas: number,
+ *   coincidenciasBD: number,
+ *   pendientesRevision: number
+ * }}
+ */
+export function sumarIngredientesPlato(ingredientes = []) {
+  const lista = Array.isArray(ingredientes) ? ingredientes : [];
+  let calorias = 0;
+  let proteinas = 0;
+  let carbohidratos = 0;
+  let grasas = 0;
+  let coincidenciasBD = 0;
+  let pendientesRevision = 0;
+
+  for (const item of lista) {
+    const vals = calcularValoresIngrediente(item);
+    calorias += vals.calorias;
+    proteinas += vals.proteinas;
+    carbohidratos += vals.carbohidratos;
+    grasas += vals.grasas;
+
+    if (item.estadoMatch === 'coincidencia') {
+      coincidenciasBD += 1;
+    } else {
+      pendientesRevision += 1;
+    }
+  }
+
+  return {
+    calorias: Math.round(calorias),
+    proteinas: redondearUnDecimal(proteinas),
+    carbohidratos: redondearUnDecimal(carbohidratos),
+    grasas: redondearUnDecimal(grasas),
+    coincidenciasBD,
+    pendientesRevision,
+  };
+}
+
+/**
+ * Empareja ingredientes detectados por la IA contra la base BEDCA/USDA y
+ * calcula en cliente las calorías y macros totales del plato.
+ *
+ * @param {Array<object>} ingredientesIA
+ * @returns {{ ingredientes: Array<object>, totales: object }}
+ */
+export function resolverIngredientesDesdeBD(ingredientesIA = []) {
+  const lista = Array.isArray(ingredientesIA) ? ingredientesIA : [];
+
+  const resueltos = lista
+    .filter((item) => item && typeof item === 'object')
+    .slice(0, 25)
+    .map((item, idx) => {
+      const nombreOriginal = String(item.name || item.nombre || '')
+        .trim()
+        .slice(0, 120);
+      const gramos = Math.max(
+        0,
+        redondearUnDecimal(aNumero(item.grams ?? item.gramos))
+      );
+      const notas = String(item.notes || item.notas || '').trim().slice(0, 200);
+      const emparejado = emparejarIngrediente(nombreOriginal);
+
+      if (emparejado.encontrado && emparejado.alimento) {
+        const { alimento } = emparejado;
+        return normalizarIngrediente(
+          {
+            alimentoId: alimento.id,
+            nombre: nombreOriginal || alimento.nombre,
+            nombreCatalogo: alimento.nombre,
+            fuente: alimento.fuente,
+            gramos,
+            calorias_100g: alimento.calorias_100g,
+            proteinas_100g: alimento.proteinas_100g,
+            carbohidratos_100g: alimento.carbohidratos_100g,
+            grasas_100g: alimento.grasas_100g,
+            estadoMatch: 'coincidencia',
+            notas,
+          },
+          idx
+        );
+      }
+
+      return normalizarIngrediente(
+        {
+          alimentoId: null,
+          nombre: nombreOriginal || 'Ingrediente sin identificar',
+          nombreCatalogo: '',
+          fuente: 'Requiere revisión',
+          gramos,
+          calorias_100g: 0,
+          proteinas_100g: 0,
+          carbohidratos_100g: 0,
+          grasas_100g: 0,
+          estadoMatch: 'sin_coincidencia',
+          notas,
+        },
+        idx
+      );
+    });
+
+  return {
+    ingredientes: resueltos,
+    totales: sumarIngredientesPlato(resueltos),
+  };
+}
+
 export default {
+  TOMAS_COMIDA,
+  obtenerTomaPorHora,
+  normalizarToma,
   crearIdComida,
   normalizarComida,
+  normalizarFavorito,
+  normalizarIngrediente,
+  normalizarListaIngredientes,
+  calcularValoresIngrediente,
+  sumarIngredientesPlato,
+  resolverIngredientesDesdeBD,
   calcularTotalesComidas,
+  calcularNutrientesPorGramos,
   ordenarComidasPorHora,
+  ordenarFavoritos,
 };

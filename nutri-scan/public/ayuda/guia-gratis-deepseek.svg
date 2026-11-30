@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Esquema visual para obtener una clave gratuita para DeepSeek V4.1 Flash Free en OpenRouter">
+  <rect width="640" height="360" rx="20" fill="#f8fafc" />
+  <rect x="20" y="20" width="600" height="44" rx="12" fill="#0f172a" />
+  <circle cx="44" cy="42" r="6" fill="#ef4444" />
+  <circle cx="64" cy="42" r="6" fill="#f59e0b" />
+  <circle cx="84" cy="42" r="6" fill="#10b981" />
+  <rect x="115" y="30" width="380" height="24" rx="8" fill="#1e293b" />
+  <text x="130" y="46" font-family="system-ui, sans-serif" font-size="12" fill="#cbd5e1">https://openrouter.ai/settings/keys</text>
+
+  <rect x="20" y="80" width="600" height="260" rx="14" fill="#ffffff" stroke="#e2e8f0" />
+  <text x="42" y="114" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#0f172a">OpenRouter · Claves gratuitas (sin tarjeta)</text>
+  <rect x="444" y="92" width="154" height="34" rx="10" fill="#4f46e5" />
+  <text x="464" y="113" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#ffffff">1. + Create Key</text>
+
+  <rect x="42" y="142" width="556" height="72" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3" />
+  <text x="58" y="166" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#334155">2. Asigna un nombre (ej. "NutriScan") y copia la clave generada:</text>
+  <rect x="58" y="178" width="386" height="24" rx="6" fill="#ffffff" stroke="#cbd5e1" />
+  <text x="68" y="194" font-family="monospace" font-size="11" fill="#0f172a">sk-or-v1-••••••••••••••••••••</text>
+  <rect x="456" y="178" width="124" height="24" rx="6" fill="#0f172a" />
+  <text x="496" y="194" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#ffffff">Copiar</text>
+
+  <rect x="42" y="230" width="556" height="90" rx="12" fill="#eef2ff" stroke="#c7d2fe" />
+  <text x="58" y="254" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#312e81">3. Pégala en NutriScan → Perfil → IA</text>
+  <text x="58" y="275" font-family="system-ui, sans-serif" font-size="11" fill="#3730a3">• Opción: Gratis · Modelo: DeepSeek V4.1 Flash Free</text>
+  <text x="58" y="294" font-family="system-ui, sans-serif" font-size="11" fill="#3730a3">• Nota: si un modelo gratuito no admite visión en ese momento, usa Gemini o entrada manual.</text>
+</svg>

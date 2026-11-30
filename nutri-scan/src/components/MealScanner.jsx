@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -7,12 +7,17 @@ import {
   Loader2,
   PencilLine,
   RefreshCw,
+  ScanBarcode,
   ScanLine,
   ShieldCheck,
   Sparkles,
+  Star,
   X,
 } from 'lucide-react';
 import MealEditorModal from './MealEditorModal';
+import FavoritesModal from './FavoritesModal';
+
+const BarcodeScanner = lazy(() => import('./BarcodeScanner'));
 import {
   comprimirImagen,
   crearMiniaturaDataUrl,
@@ -20,14 +25,31 @@ import {
 } from '../utils/imageCompressor';
 import { analizarComida, obtenerConfiguracionIA } from '../services/aiVisionService';
 import { etiquetaFecha } from '../utils/dateUtils';
+import {
+  TOMAS_COMIDA,
+  crearIdComida,
+  obtenerTomaPorHora,
+} from '../utils/mealUtils';
 
-function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
+function MealScanner({
+  fecha,
+  favoritos = [],
+  onGuardarComida,
+  onGuardarFavorito,
+  onEliminarFavorito,
+  onIrAPerfil,
+}) {
+  const [modoEscaner, setModoEscaner] = useState('ia');
+  const [tomaSeleccionada, setTomaSeleccionada] = useState(() =>
+    obtenerTomaPorHora()
+  );
   const [comprimida, setComprimida] = useState(null);
   const [miniatura, setMiniatura] = useState(null);
   const [nota, setNota] = useState('');
   const [estado, setEstado] = useState('inicial');
   const [error, setError] = useState('');
   const [editor, setEditor] = useState(null);
+  const [favoritosAbiertos, setFavoritosAbiertos] = useState(false);
   const [configIA, setConfigIA] = useState(() => obtenerConfiguracionIA());
 
   const camaraRef = useRef(null);
@@ -119,6 +141,7 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
       imagen: comprimida.dataUrl,
       nota,
       proveedor: configuracion.proveedor,
+      compania: configuracion.compania,
       modelo: configuracion.modelo,
     });
 
@@ -139,10 +162,12 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
       confianza: datos.confidence,
       comida: {
         nombre: datos.dish_name,
+        toma: tomaSeleccionada,
         calorias: datos.estimated_calories,
         proteinas: datos.protein_g,
         carbohidratos: datos.carbs_g,
         grasas: datos.fat_g,
+        ingredientes: datos.ingredients || [],
         nota: datos.notes || nota,
         imagen: miniatura,
       },
@@ -151,11 +176,42 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
 
   const abrirManual = () => {
     setError('');
-    setEditor({ modo: 'nueva', comida: null, confianza: null });
+    setEditor({
+      modo: 'nueva',
+      comida: { toma: tomaSeleccionada },
+      confianza: null,
+    });
+  };
+
+  const abrirEditorDesdeCodigo = (datosProducto) => {
+    setError('');
+    setEditor({
+      modo: 'codigo_barras',
+      comida: {
+        ...datosProducto,
+        toma: tomaSeleccionada,
+      },
+      confianza: null,
+    });
   };
 
   const guardarComida = (comida) => {
-    onGuardarComida?.(comida);
+    const resultado = onGuardarComida?.(comida);
+
+    if (resultado && resultado.ok === false) {
+      setEditor((anterior) =>
+        anterior
+          ? {
+              ...anterior,
+              error:
+                resultado.error ||
+                'No se pudo guardar la comida en el almacenamiento local.',
+            }
+          : anterior
+      );
+      return;
+    }
+
     setEditor(null);
     reiniciar();
   };
@@ -175,12 +231,65 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
           </span>
         </div>
         <p className="mt-2 text-sm leading-6 text-slate-500">
-          Haz una foto o elige una imagen. La IA estimará las calorías y los
-          macronutrientes; después podrás ajustarlos antes de guardar.
+          {modoEscaner === 'codigo_barras'
+            ? 'Escanea el código de barras de un envase para consultar su etiqueta nutricional sin consumir saldo de IA.'
+            : 'Haz una foto o elige una imagen. La IA estimará las calorías y los macronutrientes; después podrás ajustarlos antes de guardar.'}
         </p>
       </header>
 
-      {!configIA.tieneApiKey ? (
+      <div
+        role="tablist"
+        aria-label="Modo de escáner"
+        className="grid grid-cols-2 gap-2 rounded-3xl border border-slate-200/80 bg-white p-1.5 shadow-sm"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={modoEscaner === 'ia'}
+          onClick={() => setModoEscaner('ia')}
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+            modoEscaner === 'ia'
+              ? 'bg-marca-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Camera size={17} aria-hidden="true" />
+          Foto con IA
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={modoEscaner === 'codigo_barras'}
+          onClick={() => setModoEscaner('codigo_barras')}
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+            modoEscaner === 'codigo_barras'
+              ? 'bg-marca-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <ScanBarcode size={17} aria-hidden="true" />
+          Código de barras
+        </button>
+      </div>
+
+      {modoEscaner === 'codigo_barras' ? (
+        <Suspense
+          fallback={
+            <div className="tarjeta flex items-center justify-center gap-3 py-10 text-sm text-slate-600">
+              <Loader2 size={20} className="animate-spin text-marca-600" aria-hidden="true" />
+              <span>Cargando lector de códigos de barras…</span>
+            </div>
+          }
+        >
+          <BarcodeScanner
+            onAbrirEditorProducto={abrirEditorDesdeCodigo}
+            onAbrirManual={abrirManual}
+          />
+        </Suspense>
+      ) : (
+        <>
+          {!configIA.tieneApiKey ? (
         <section className="flex items-start gap-3 rounded-3xl border border-amber-200 bg-amber-50 p-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
             <KeyRound size={20} aria-hidden="true" />
@@ -323,6 +432,35 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
       />
 
       <section className="tarjeta">
+        <div className="mb-4">
+          <p className="etiqueta-campo">Toma del día</p>
+          <div
+            role="group"
+            aria-label="Seleccionar toma del día"
+            className="grid grid-cols-4 gap-1.5"
+          >
+            {TOMAS_COMIDA.map((tomaOpcion) => {
+              const activa = tomaSeleccionada === tomaOpcion;
+
+              return (
+                <button
+                  key={tomaOpcion}
+                  type="button"
+                  onClick={() => setTomaSeleccionada(tomaOpcion)}
+                  aria-pressed={activa}
+                  className={`min-h-11 rounded-xl border px-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+                    activa
+                      ? 'border-marca-600 bg-marca-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {tomaOpcion}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <label htmlFor="escaner-nota" className="etiqueta-campo">
           Nota para la IA (opcional)
         </label>
@@ -387,6 +525,16 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
           <PencilLine size={18} aria-hidden="true" />
           Introducir manualmente
         </button>
+
+        <button
+          type="button"
+          onClick={() => setFavoritosAbiertos(true)}
+          disabled={analizando}
+          className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-5 py-3 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <Star size={18} className="fill-amber-500 text-amber-500" aria-hidden="true" />
+          Elegir de favoritos ({favoritos.length})
+        </button>
       </section>
 
       <div className="flex items-start gap-2 px-1 text-[11px] leading-4 text-slate-400">
@@ -396,17 +544,61 @@ function MealScanner({ fecha, onGuardarComida, onIrAPerfil }) {
           proveedor de IA con tu clave. NutriScan no guarda la imagen original.
         </p>
       </div>
+        </>
+      )}
 
       <MealEditorModal
         abierto={Boolean(editor)}
         modo={editor?.modo || 'nueva'}
         comidaInicial={editor?.comida || null}
-        imagenInicial={miniatura}
-        notaInicial={nota}
+        imagenInicial={
+          editor?.modo === 'favorito' || editor?.modo === 'codigo_barras'
+            ? null
+            : miniatura
+        }
+        notaInicial={
+          editor?.modo === 'favorito' || editor?.modo === 'codigo_barras'
+            ? ''
+            : nota
+        }
         confianza={editor?.confianza || null}
         fecha={fecha}
+        errorExterno={editor?.error || ''}
         onCerrar={() => setEditor(null)}
         onGuardar={guardarComida}
+        onGuardarFavorito={onGuardarFavorito}
+      />
+
+      <FavoritesModal
+        abierto={favoritosAbiertos}
+        favoritos={favoritos}
+        fecha={fecha}
+        onCerrar={() => setFavoritosAbiertos(false)}
+        onRegistrarDirecto={(favorito) => {
+          const resultado = onGuardarComida?.({
+            ...favorito,
+            id: crearIdComida(),
+            creadoEn: new Date().toISOString(),
+          });
+
+          if (!resultado || resultado.ok !== false) {
+            setFavoritosAbiertos(false);
+            reiniciar();
+          }
+        }}
+        onAjustarFavorito={(favorito) => {
+          setFavoritosAbiertos(false);
+          setEditor({
+            modo: 'favorito',
+            comida: {
+              ...favorito,
+              id: undefined,
+              creadoEn: undefined,
+            },
+            confianza: null,
+          });
+        }}
+        onEliminarFavorito={onEliminarFavorito}
       />
     </div>
   );

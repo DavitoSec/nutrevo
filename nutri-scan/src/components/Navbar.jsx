@@ -1,8 +1,9 @@
-import { CalendarDays, ScanLine, UserRound } from 'lucide-react';
+import { CalendarDays, LineChart, ScanLine, UserRound } from 'lucide-react';
 
 const OPCIONES = [
   { id: 'hoy', etiqueta: 'Hoy', Icono: CalendarDays },
   { id: 'escanear', etiqueta: 'Escanear', Icono: ScanLine },
+  { id: 'progreso', etiqueta: 'Progreso', Icono: LineChart },
   { id: 'perfil', etiqueta: 'Perfil', Icono: UserRound },
 ];
 

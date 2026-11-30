@@ -8,48 +8,135 @@
  * - Devuelve fallos controlados para que la interfaz permita entrada manual.
  */
 
+import { resolverIngredientesDesdeBD } from '../utils/mealUtils.js';
+
 export const PROVEEDORES_IA = Object.freeze({
-  OPENAI: 'openai',
   GEMINI: 'gemini',
+  GRATIS: 'gratis',
+  OTRA: 'otra',
+  OPENAI: 'openai',
 });
 
 export const ETIQUETAS_PROVEEDOR = Object.freeze({
-  [PROVEEDORES_IA.OPENAI]: 'OpenAI',
-  [PROVEEDORES_IA.GEMINI]: 'Google Gemini',
+  [PROVEEDORES_IA.GEMINI]: 'Gemini (recomendada)',
+  [PROVEEDORES_IA.GRATIS]: 'Gratis',
+  [PROVEEDORES_IA.OTRA]: 'Otra',
+  [PROVEEDORES_IA.OPENAI]: 'Otra (GPT)',
+});
+
+export const MODELOS_GEMINI = Object.freeze([
+  { id: 'gemini-3.8-flash', etiqueta: 'gemini-3.8-flash (Recomendado)' },
+  { id: 'gemini-3.8-pro', etiqueta: 'gemini-3.8-pro' },
+  { id: 'gemini-2.5-flash', etiqueta: 'gemini-2.5-flash' },
+  { id: 'gemini-2.5-pro', etiqueta: 'gemini-2.5-pro' },
+  { id: 'gemini-1.5-flash', etiqueta: 'gemini-1.5-flash' },
+]);
+
+export const MODELO_GRATIS_PRINCIPAL = Object.freeze({
+  id: 'deepseek/deepseek-v4.1-flash:free',
+  etiqueta: 'DeepSeek V4.1 Flash Free',
+  servicio: 'OpenRouter (capa gratuita)',
+  endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+  requiereApiKey: true,
+});
+
+export const COMPANIAS_OTRA = Object.freeze({
+  gpt: Object.freeze({
+    id: 'gpt',
+    etiqueta: 'GPT (OpenAI)',
+    protocolo: 'openai',
+    endpoint: 'https://api.openai.com/v1/chat/completions',
+    modelos: ['gpt-6-luna', 'gpt-5-mini', 'gpt-4o-mini', 'gpt-4o'],
+  }),
+  claude: Object.freeze({
+    id: 'claude',
+    etiqueta: 'Claude (Anthropic)',
+    protocolo: 'anthropic',
+    endpoint: 'https://api.anthropic.com/v1/messages',
+    modelos: ['claude-haiku-5.5', 'claude-sonnet-5.5', 'claude-3-5-sonnet-latest'],
+  }),
+  grok: Object.freeze({
+    id: 'grok',
+    etiqueta: 'Grok (xAI)',
+    protocolo: 'openai',
+    endpoint: 'https://api.x.ai/v1/chat/completions',
+    modelos: ['grok-4-vision', 'grok-3-mini'],
+  }),
+  meta: Object.freeze({
+    id: 'meta',
+    etiqueta: 'Meta (Llama)',
+    protocolo: 'openai',
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    modelos: ['meta-llama/llama-4-maverick-vision', 'meta-llama/llama-4-scout'],
+  }),
+  glm: Object.freeze({
+    id: 'glm',
+    etiqueta: 'GLM (Zhipu AI)',
+    protocolo: 'openai',
+    endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    modelos: ['glm-4.5v', 'glm-4v-plus'],
+  }),
+  qwen: Object.freeze({
+    id: 'qwen',
+    etiqueta: 'Qwen (Alibaba)',
+    protocolo: 'openai',
+    endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
+    modelos: ['qwen-3-vl-plus', 'qwen2.5-vl-72b-instruct'],
+  }),
 });
 
 export const MODELOS_PREDETERMINADOS = Object.freeze({
-  [PROVEEDORES_IA.OPENAI]: 'gpt-4o-mini',
-  [PROVEEDORES_IA.GEMINI]: 'gemini-1.5-flash',
+  [PROVEEDORES_IA.GEMINI]: 'gemini-3.8-flash',
+  [PROVEEDORES_IA.GRATIS]: MODELO_GRATIS_PRINCIPAL.id,
+  [PROVEEDORES_IA.OTRA]: COMPANIAS_OTRA.gpt.modelos[0],
+  [PROVEEDORES_IA.OPENAI]: COMPANIAS_OTRA.gpt.modelos[0],
 });
 
 export const CLAVES_ALMACENAMIENTO = Object.freeze({
   API_KEY: 'nutriscan_api_key',
   PROVEEDOR: 'nutriscan_ai_provider',
+  COMPANIA: 'nutriscan_ai_company',
   MODELO: 'nutriscan_ai_model',
 });
 
-const SYSTEM_PROMPT = `Eres un nutricionista experto y preciso. Tu tarea es analizar la fotografía de un plato de comida junto con el texto contextual del usuario (si se proporciona) y estimar con la mayor exactitud posible los valores nutricionales.
+const SYSTEM_PROMPT = `Eres un nutricionista experto y preciso especializado en cocina española y mediterránea. Tu tarea es analizar la fotografía de un plato de comida junto con el texto contextual del usuario (si se proporciona) para identificar sus ingredientes y estimar el peso en gramos de cada uno. No calcules ni inventes las calorías ni los macronutrientes finales: la aplicación los calculará a partir de una base nutricional (BEDCA / USDA).
 
 Reglas de análisis:
 
-1. Identifica todos los ingredientes visibles y sus proporciones aproximadas.
-2. Considera grasas de cocinado o aceites implícitos según el aspecto de los alimentos.
-3. Si el usuario incluye una nota indicando pesos o ingredientes específicos, dale prioridad absoluta a esos datos.
-4. Responde ÚNICAMENTE con un objeto JSON estricto, sin bloques de código markdown, sin prefijos ni texto explicativo adicional.`;
+1. Identifica todos los ingredientes visibles y sus pesos aproximados en gramos (en estado listo para consumir salvo que la nota indique en crudo).
+2. Incluye grasas de cocinado o aceites implícitos (por ejemplo aceite de oliva virgen extra o salsas) según el aspecto brillante, fritura o preparación del plato.
+3. Si el usuario incluye una nota indicando pesos, cocción o ingredientes específicos, dale prioridad absoluta a esos datos.
+4. Usa nombres claros y genéricos en español para cada ingrediente (ej. "Pechuga de pollo a la plancha", "Arroz blanco cocido", "Aceite de oliva virgen extra").
+5. Responde ÚNICAMENTE con un objeto JSON estricto, sin bloques de código markdown, sin prefijos ni texto explicativo adicional.`;
 
 const ESQUEMA_RESPUESTA = `La respuesta debe respetar exactamente esta estructura:
 {
-  "dish_name": "Nombre descriptivo del plato",
-  "estimated_calories": 520,
-  "protein_g": 48,
-  "carbs_g": 55,
-  "fat_g": 12,
+  "dish_name": "Pechuga de pollo a la plancha con arroz blanco y brócoli",
+  "ingredients": [
+    {
+      "name": "Pechuga de pollo a la plancha",
+      "grams": 150,
+      "source_hint": "BEDCA",
+      "notes": "Filete principal"
+    },
+    {
+      "name": "Arroz blanco cocido",
+      "grams": 150,
+      "source_hint": "BEDCA",
+      "notes": "Guarnición"
+    },
+    {
+      "name": "Aceite de oliva virgen extra",
+      "grams": 10,
+      "source_hint": "BEDCA",
+      "notes": "Aceite implícito de cocinado"
+    }
+  ],
   "confidence": "high",
   "notes": "Suposiciones relevantes del análisis"
 }
 
-"confidence" solo puede ser "high", "medium" o "low". Todos los valores numéricos deben ser mayores o iguales que cero. No añadas campos adicionales ni texto fuera del objeto JSON.`;
+"confidence" solo puede ser "high", "medium" o "low". "source_hint" puede ser "BEDCA" o "USDA". Todos los pesos en gramos deben ser mayores o iguales que cero. No añadas campos adicionales ni texto fuera del objeto JSON.`;
 
 const TIMEOUT_PREDETERMINADO_MS = 45000;
 const CONFIANZAS_VALIDAS = new Set(['high', 'medium', 'low']);
@@ -72,14 +159,41 @@ function leerAlmacen(clave) {
   }
 }
 
+function esErrorCuota(error) {
+  if (!error || typeof error !== 'object') return false;
+
+  if (
+    error.name === 'QuotaExceededError' ||
+    error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    error.code === 22 ||
+    error.code === 1014
+  ) {
+    return true;
+  }
+
+  const mensaje = String(error.message || '').toLowerCase();
+  return mensaje.includes('quota') || mensaje.includes('storage');
+}
+
 function escribirAlmacen(clave, valor) {
-  if (!esNavegador()) return false;
+  if (!esNavegador()) {
+    return { ok: false, error: 'El almacenamiento local no está disponible.' };
+  }
 
   try {
     window.localStorage.setItem(clave, valor);
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (error) {
+    if (esErrorCuota(error)) {
+      return {
+        ok: false,
+        esCuota: true,
+        error:
+          'Se alcanzó el límite de almacenamiento del navegador (localStorage). Elimina comidas antiguas para liberar espacio.',
+      };
+    }
+
+    return { ok: false, error: 'No se pudo guardar en el almacenamiento local.' };
   }
 }
 
@@ -106,23 +220,45 @@ function leerEntorno(nombre) {
 }
 
 function normalizarProveedor(proveedor) {
-  return proveedor === PROVEEDORES_IA.GEMINI
-    ? PROVEEDORES_IA.GEMINI
-    : PROVEEDORES_IA.OPENAI;
+  if (proveedor === PROVEEDORES_IA.GRATIS) return PROVEEDORES_IA.GRATIS;
+  if (proveedor === PROVEEDORES_IA.OTRA || proveedor === PROVEEDORES_IA.OPENAI) {
+    return PROVEEDORES_IA.OTRA;
+  }
+  return PROVEEDORES_IA.GEMINI;
 }
 
-function normalizarModelo(proveedor, modelo) {
+function normalizarCompania(compania) {
+  const limpia = String(compania || '').trim().toLowerCase();
+  return COMPANIAS_OTRA[limpia] ? limpia : 'gpt';
+}
+
+function deducirCompaniaPorModelo(modelo) {
+  const texto = String(modelo || '').toLowerCase();
+  if (texto.includes('claude')) return 'claude';
+  if (texto.includes('grok')) return 'grok';
+  if (texto.includes('llama') || texto.includes('meta')) return 'meta';
+  if (texto.includes('glm')) return 'glm';
+  if (texto.includes('qwen')) return 'qwen';
+  return 'gpt';
+}
+
+function normalizarModelo(proveedor, modelo, compania = 'gpt') {
   const limpio = String(modelo || '').trim();
-  if (!limpio) return MODELOS_PREDETERMINADOS[proveedor];
 
-  const enMinusculas = limpio.toLowerCase();
-
-  if (proveedor === PROVEEDORES_IA.GEMINI && !enMinusculas.includes('gemini')) {
-    return MODELOS_PREDETERMINADOS[proveedor];
+  if (proveedor === PROVEEDORES_IA.GRATIS) {
+    return limpio || MODELO_GRATIS_PRINCIPAL.id;
   }
 
-  if (proveedor === PROVEEDORES_IA.OPENAI && enMinusculas.includes('gemini')) {
-    return MODELOS_PREDETERMINADOS[proveedor];
+  if (proveedor === PROVEEDORES_IA.GEMINI) {
+    if (!limpio || !limpio.toLowerCase().includes('gemini')) {
+      return MODELOS_PREDETERMINADOS[PROVEEDORES_IA.GEMINI];
+    }
+    return limpio;
+  }
+
+  const infoCompania = COMPANIAS_OTRA[normalizarCompania(compania)];
+  if (!limpio || limpio.toLowerCase().includes('gemini')) {
+    return infoCompania.modelos[0];
   }
 
   return limpio;
@@ -160,11 +296,11 @@ export function guardarApiKey(apiKey) {
       : { ok: false, error: 'No se pudo eliminar la clave de API.' };
   }
 
-  const guardada = escribirAlmacen(CLAVES_ALMACENAMIENTO.API_KEY, limpia);
+  const resultado = escribirAlmacen(CLAVES_ALMACENAMIENTO.API_KEY, limpia);
 
-  return guardada
+  return resultado.ok
     ? { ok: true, mensaje: 'Clave de API guardada en este dispositivo.' }
-    : { ok: false, error: 'No se pudo guardar la clave de API.' };
+    : { ok: false, error: resultado.error || 'No se pudo guardar la clave de API.' };
 }
 
 /**
@@ -187,19 +323,23 @@ export function eliminarApiKey() {
  * }}
  */
 export function obtenerConfiguracionIA() {
-  const proveedor = normalizarProveedor(
-    leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) || leerEntorno('VITE_AI_PROVIDER')
+  const proveedorCrudo =
+    leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) || leerEntorno('VITE_AI_PROVIDER');
+  const proveedor = normalizarProveedor(proveedorCrudo);
+  const modeloCrudo =
+    leerAlmacen(CLAVES_ALMACENAMIENTO.MODELO) || leerEntorno('VITE_AI_MODEL');
+  const companiaAlmacenada = leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA);
+  const compania = normalizarCompania(
+    companiaAlmacenada || deducirCompaniaPorModelo(modeloCrudo)
   );
-  const modelo = normalizarModelo(
-    proveedor,
-    leerAlmacen(CLAVES_ALMACENAMIENTO.MODELO) || leerEntorno('VITE_AI_MODEL')
-  );
+  const modelo = normalizarModelo(proveedor, modeloCrudo, compania);
 
   const claveEntorno = leerEntorno('VITE_API_KEY');
   const claveLocal = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
 
   return {
     proveedor,
+    compania,
     modelo,
     tieneApiKey: Boolean(claveEntorno || claveLocal),
     origenClave: claveEntorno ? 'entorno' : claveLocal ? 'local' : 'ninguna',
@@ -207,33 +347,56 @@ export function obtenerConfiguracionIA() {
 }
 
 /**
- * Guarda el proveedor y el modelo elegidos por el usuario.
+ * Guarda el proveedor, compañía (si aplica) y modelo elegidos por el usuario.
  *
- * @param {{ proveedor?: string, modelo?: string }} configuracion
+ * @param {{ proveedor?: string, compania?: string, modelo?: string }} configuracion
  * @returns {{ ok: boolean, configuracion?: object, error?: string }}
  */
-export function guardarConfiguracionIA({ proveedor, modelo } = {}) {
+export function guardarConfiguracionIA({ proveedor, compania, modelo } = {}) {
   const proveedorFinal = normalizarProveedor(proveedor);
-  const modeloFinal = normalizarModelo(proveedorFinal, modelo);
+  const companiaFinal = normalizarCompania(compania);
+  const modeloFinal = normalizarModelo(proveedorFinal, modelo, companiaFinal);
 
   if (!esNavegador()) {
     return { ok: false, error: 'El almacenamiento local no está disponible.' };
   }
 
-  const guardadoProveedor = escribirAlmacen(
+  const resultadoProveedor = escribirAlmacen(
     CLAVES_ALMACENAMIENTO.PROVEEDOR,
     proveedorFinal
   );
-  const guardadoModelo = escribirAlmacen(CLAVES_ALMACENAMIENTO.MODELO, modeloFinal);
+  if (!resultadoProveedor.ok) {
+    return {
+      ok: false,
+      error: resultadoProveedor.error || 'No se pudo guardar la configuración de IA.',
+    };
+  }
 
-  if (!guardadoProveedor || !guardadoModelo) {
-    return { ok: false, error: 'No se pudo guardar la configuración de IA.' };
+  const resultadoCompania = escribirAlmacen(
+    CLAVES_ALMACENAMIENTO.COMPANIA,
+    companiaFinal
+  );
+  if (!resultadoCompania.ok) {
+    return {
+      ok: false,
+      error: resultadoCompania.error || 'No se pudo guardar la configuración de IA.',
+    };
+  }
+
+  const resultadoModelo = escribirAlmacen(CLAVES_ALMACENAMIENTO.MODELO, modeloFinal);
+
+  if (!resultadoModelo.ok) {
+    return {
+      ok: false,
+      error: resultadoModelo.error || 'No se pudo guardar la configuración de IA.',
+    };
   }
 
   return {
     ok: true,
     configuracion: {
       proveedor: proveedorFinal,
+      compania: companiaFinal,
       modelo: modeloFinal,
     },
   };
@@ -349,15 +512,20 @@ function normalizarConfianza(valor) {
 }
 
 /**
- * Interpreta y normaliza el JSON devuelto por el modelo.
+ * Interpreta y normaliza el JSON devuelto por el modelo, resolviendo cada
+ * ingrediente contra el catálogo local BEDCA/USDA para calcular en cliente
+ * las calorías y macronutrientes finales del plato.
  *
  * @param {string} texto
  * @returns {{
  *   dish_name: string,
+ *   ingredients: Array<object>,
  *   estimated_calories: number,
  *   protein_g: number,
  *   carbs_g: number,
  *   fat_g: number,
+ *   coincidencias_bd: number,
+ *   pendientes_revision: number,
  *   confidence: string,
  *   notes: string
  * }}
@@ -385,25 +553,52 @@ export function normalizarRespuestaIA(texto) {
     throw new Error('La respuesta de la IA no tiene la estructura esperada.');
   }
 
-  const caloriasCrudas = crudo.estimated_calories ?? crudo.calorias;
-
-  if (caloriasCrudas === undefined || caloriasCrudas === null) {
-    throw new Error('La respuesta de la IA no contiene las calorías estimadas.');
-  }
-
   const nombre = String(crudo.dish_name || crudo.nombre || 'Comida sin identificar')
     .trim()
     .slice(0, 160);
 
+  const ingredientesCrudos = Array.isArray(crudo.ingredients)
+    ? crudo.ingredients
+    : Array.isArray(crudo.ingredientes)
+      ? crudo.ingredientes
+      : null;
+
+  if (ingredientesCrudos && ingredientesCrudos.length > 0) {
+    const { ingredientes, totales } = resolverIngredientesDesdeBD(ingredientesCrudos);
+
+    return {
+      dish_name: nombre || 'Comida sin identificar',
+      ingredients: ingredientes,
+      estimated_calories: totales.calorias,
+      protein_g: totales.proteinas,
+      carbs_g: totales.carbohidratos,
+      fat_g: totales.grasas,
+      coincidencias_bd: totales.coincidenciasBD,
+      pendientes_revision: totales.pendientesRevision,
+      confidence: normalizarConfianza(crudo.confidence ?? crudo.confianza),
+      notes: String(crudo.notes || crudo.notas || '')
+        .trim()
+        .slice(0, 500),
+    };
+  }
+
+  // Respaldo si el modelo devolviese únicamente valores agregados sin desglose.
+  const caloriasCrudas = crudo.estimated_calories ?? crudo.calorias;
+
+  if (caloriasCrudas === undefined || caloriasCrudas === null) {
+    throw new Error('La respuesta de la IA no contiene ingredientes ni calorías estimadas.');
+  }
+
   return {
     dish_name: nombre || 'Comida sin identificar',
-    estimated_calories: Math.round(
-      aNumeroNoNegativo(crudo.estimated_calories ?? crudo.calorias)
-    ),
+    ingredients: [],
+    estimated_calories: Math.round(aNumeroNoNegativo(caloriasCrudas)),
     protein_g:
       Math.round(aNumeroNoNegativo(crudo.protein_g ?? crudo.proteinas) * 10) / 10,
     carbs_g: Math.round(aNumeroNoNegativo(crudo.carbs_g ?? crudo.carbohidratos) * 10) / 10,
     fat_g: Math.round(aNumeroNoNegativo(crudo.fat_g ?? crudo.grasas) * 10) / 10,
+    coincidencias_bd: 0,
+    pendientes_revision: 0,
     confidence: normalizarConfianza(crudo.confidence ?? crudo.confianza),
     notes: String(crudo.notes || crudo.notas || '')
       .trim()
@@ -411,7 +606,7 @@ export function normalizarRespuestaIA(texto) {
   };
 }
 
-function extraerTextoRespuesta(respuestaJson, proveedor) {
+function extraerTextoRespuesta(respuestaJson, proveedor, compania = 'gpt') {
   if (proveedor === PROVEEDORES_IA.GEMINI) {
     const partes = respuestaJson?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(partes)) return '';
@@ -423,6 +618,17 @@ function extraerTextoRespuesta(respuestaJson, proveedor) {
 
     return origen
       .map((parte) => (typeof parte?.text === 'string' ? parte.text : ''))
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+  }
+
+  if (proveedor === PROVEEDORES_IA.OTRA && compania === 'claude') {
+    const bloques = respuestaJson?.content;
+    if (!Array.isArray(bloques)) return '';
+
+    return bloques
+      .map((bloque) => (typeof bloque?.text === 'string' ? bloque.text : ''))
       .filter(Boolean)
       .join('\n')
       .trim();
@@ -445,33 +651,91 @@ function extraerTextoRespuesta(respuestaJson, proveedor) {
   return '';
 }
 
-async function llamarOpenAI({ clave, modelo, imagen, nota, senal }) {
-  return fetch('https://api.openai.com/v1/chat/completions', {
+async function llamarOpenAICompatible({
+  endpoint,
+  clave,
+  modelo,
+  imagen,
+  nota,
+  senal,
+  usarJsonEstricto = true,
+  esOpenRouter = false,
+}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${clave}`,
+  };
+
+  if (esOpenRouter) {
+    headers['X-Title'] = 'NutriScan';
+  }
+
+  const cuerpo = {
+    model: modelo,
+    temperature: 0.2,
+    max_tokens: 1200,
+    messages: [
+      {
+        role: 'system',
+        content: construirPromptSistema(),
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: construirMensajeUsuario(nota),
+          },
+          {
+            type: 'image_url',
+            image_url: { url: imagen.dataUrl },
+          },
+        ],
+      },
+    ],
+  };
+
+  if (usarJsonEstricto) {
+    cuerpo.response_format = { type: 'json_object' };
+  }
+
+  return fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(cuerpo),
+    signal: senal,
+  });
+}
+
+async function llamarAnthropic({ endpoint, clave, modelo, imagen, nota, senal }) {
+  return fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${clave}`,
+      'x-api-key': clave,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
     },
     body: JSON.stringify({
       model: modelo,
+      max_tokens: 1200,
       temperature: 0.2,
-      max_tokens: 700,
-      response_format: { type: 'json_object' },
+      system: construirPromptSistema(),
       messages: [
-        {
-          role: 'system',
-          content: construirPromptSistema(),
-        },
         {
           role: 'user',
           content: [
             {
-              type: 'text',
-              text: construirMensajeUsuario(nota),
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: imagen.tipoMime,
+                data: imagen.base64,
+              },
             },
             {
-              type: 'image_url',
-              image_url: { url: imagen.dataUrl },
+              type: 'text',
+              text: construirMensajeUsuario(nota),
             },
           ],
         },
@@ -518,22 +782,23 @@ async function llamarGemini({ clave, modelo, imagen, nota, senal }) {
           type: 'OBJECT',
           properties: {
             dish_name: { type: 'STRING' },
-            estimated_calories: { type: 'NUMBER' },
-            protein_g: { type: 'NUMBER' },
-            carbs_g: { type: 'NUMBER' },
-            fat_g: { type: 'NUMBER' },
+            ingredients: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  name: { type: 'STRING' },
+                  grams: { type: 'NUMBER' },
+                  source_hint: { type: 'STRING' },
+                  notes: { type: 'STRING' },
+                },
+                required: ['name', 'grams'],
+              },
+            },
             confidence: { type: 'STRING' },
             notes: { type: 'STRING' },
           },
-          required: [
-            'dish_name',
-            'estimated_calories',
-            'protein_g',
-            'carbs_g',
-            'fat_g',
-            'confidence',
-            'notes',
-          ],
+          required: ['dish_name', 'ingredients', 'confidence', 'notes'],
         },
       },
     }),
@@ -609,6 +874,7 @@ export async function analizarComida({
   imagen,
   nota = '',
   proveedor,
+  compania,
   modelo,
   apiKey,
   senal,
@@ -625,16 +891,20 @@ export async function analizarComida({
 
   const configuracion = obtenerConfiguracionIA();
   const proveedorFinal = normalizarProveedor(proveedor || configuracion.proveedor);
+  const companiaFinal = normalizarCompania(compania || configuracion.compania);
   const modeloFinal = normalizarModelo(
     proveedorFinal,
     modelo ||
-      (proveedorFinal === configuracion.proveedor ? configuracion.modelo : '')
+      (proveedorFinal === configuracion.proveedor ? configuracion.modelo : ''),
+    companiaFinal
   );
   const clave = String(apiKey || obtenerApiKey()).trim();
 
   if (!clave) {
     return crearFallo(
-      'No hay una clave de API configurada. Añádela en Ajustes o define VITE_API_KEY.',
+      proveedorFinal === PROVEEDORES_IA.GRATIS
+        ? 'Falta tu clave gratuita (OpenRouter) para usar DeepSeek V4.1 Flash Free. Añádela en Perfil o introduce los datos manualmente.'
+        : 'No hay una clave de API configurada. Añádela en Perfil o define VITE_API_KEY.',
       'SIN_CLAVE_API'
     );
   }
@@ -657,24 +927,82 @@ export async function analizarComida({
   }
 
   try {
-    const respuesta =
-      proveedorFinal === PROVEEDORES_IA.GEMINI
-        ? await llamarGemini({
-            clave,
-            modelo: modeloFinal,
-            imagen: imagenNormalizada,
-            nota,
-            senal: controlador.signal,
-          })
-        : await llamarOpenAI({
-            clave,
-            modelo: modeloFinal,
-            imagen: imagenNormalizada,
-            nota,
-            senal: controlador.signal,
-          });
+    let respuesta;
+
+    if (proveedorFinal === PROVEEDORES_IA.GEMINI) {
+      respuesta = await llamarGemini({
+        clave,
+        modelo: modeloFinal,
+        imagen: imagenNormalizada,
+        nota,
+        senal: controlador.signal,
+      });
+    } else if (proveedorFinal === PROVEEDORES_IA.GRATIS) {
+      respuesta = await llamarOpenAICompatible({
+        endpoint: MODELO_GRATIS_PRINCIPAL.endpoint,
+        clave,
+        modelo: modeloFinal,
+        imagen: imagenNormalizada,
+        nota,
+        senal: controlador.signal,
+        usarJsonEstricto: false,
+        esOpenRouter: true,
+      });
+    } else {
+      const infoCompania = COMPANIAS_OTRA[companiaFinal] || COMPANIAS_OTRA.gpt;
+
+      if (infoCompania.protocolo === 'anthropic') {
+        respuesta = await llamarAnthropic({
+          endpoint: infoCompania.endpoint,
+          clave,
+          modelo: modeloFinal,
+          imagen: imagenNormalizada,
+          nota,
+          senal: controlador.signal,
+        });
+      } else {
+        respuesta = await llamarOpenAICompatible({
+          endpoint: infoCompania.endpoint,
+          clave,
+          modelo: modeloFinal,
+          imagen: imagenNormalizada,
+          nota,
+          senal: controlador.signal,
+          usarJsonEstricto: companiaFinal === 'gpt' || companiaFinal === 'grok',
+          esOpenRouter: infoCompania.endpoint.includes('openrouter.ai'),
+        });
+      }
+    }
 
     if (!respuesta.ok) {
+      let detalleError = '';
+      try {
+        const errorJson = await respuesta.json();
+        detalleError = String(
+          errorJson?.error?.message || errorJson?.message || ''
+        ).toLowerCase();
+      } catch {
+        // Ignora errores al leer el cuerpo de error.
+      }
+
+      if (
+        (respuesta.status === 400 ||
+          respuesta.status === 404 ||
+          respuesta.status === 422) &&
+        (detalleError.includes('image') ||
+          detalleError.includes('vision') ||
+          detalleError.includes('multimodal') ||
+          proveedorFinal === PROVEEDORES_IA.GRATIS)
+      ) {
+        return crearFallo(
+          proveedorFinal === PROVEEDORES_IA.GRATIS
+            ? 'El proveedor gratuito (DeepSeek V4.1 Flash Free) no admite visión multimodal en este endpoint o el modelo no está disponible. Cambia a Gemini (recomendada) o introduce los datos manualmente.'
+            : 'Este modelo no admite análisis de imágenes o no está disponible con tu clave. Prueba otro modelo o introduce los datos manualmente.',
+          'VISION_NO_SOPORTADA',
+          { estadoHttp: respuesta.status }
+        );
+      }
+
       return crearFallo(
         mensajeErrorHttp(respuesta.status),
         codigoErrorHttp(respuesta.status),
@@ -693,7 +1021,7 @@ export async function analizarComida({
       );
     }
 
-    const texto = extraerTextoRespuesta(json, proveedorFinal);
+    const texto = extraerTextoRespuesta(json, proveedorFinal, companiaFinal);
 
     if (!texto) {
       return crearFallo(

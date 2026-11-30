@@ -5,14 +5,27 @@ import {
   Leaf,
   ShieldCheck,
   Target,
+  X,
 } from 'lucide-react';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import MealScanner from './components/MealScanner';
+import ProgressView from './components/ProgressView';
 import ProfileSettings from './components/ProfileSettings';
-import { useLocalStorage } from './hooks/useLocalStorage';
+import {
+  EVENTO_ERROR_ALMACENAMIENTO,
+  useLocalStorage,
+} from './hooks/useLocalStorage';
 import { normalizarPerfil, PERFIL_PREDETERMINADO } from './utils/profileUtils';
-import { normalizarComida } from './utils/mealUtils';
+import {
+  crearIdComida,
+  normalizarComida,
+  normalizarFavorito,
+} from './utils/mealUtils';
+import {
+  guardarRegistroPesoEnLista,
+  ordenarPesosCronologico,
+} from './utils/progressUtils';
 import { fechaDesdeISO, obtenerFechaLocalISO } from './utils/dateUtils';
 import { calcularPlanNutricional } from './utils/nutritionCalc';
 
@@ -20,6 +33,7 @@ function App() {
   const [vista, setVista] = useState('hoy');
   const [fecha, setFecha] = useState(() => obtenerFechaLocalISO());
   const [aviso, setAviso] = useState(null);
+  const [errorAlmacenamiento, setErrorAlmacenamiento] = useState('');
   const [perfilConfigurado, setPerfilConfigurado] = useState(() => {
     try {
       return Boolean(window.localStorage.getItem('nutriscan_perfil'));
@@ -34,6 +48,12 @@ function App() {
   );
   const [comidasGuardadas, setComidasGuardadas, , recargarComidas] =
     useLocalStorage('comidas', []);
+  const [favoritosGuardados, setFavoritosGuardados, , recargarFavoritos] =
+    useLocalStorage('favoritos', []);
+  const [pesosGuardados, setPesosGuardados, , recargarPesos] = useLocalStorage(
+    'pesos',
+    []
+  );
 
   const perfil = useMemo(() => normalizarPerfil(perfilGuardado), [perfilGuardado]);
 
@@ -52,6 +72,19 @@ function App() {
         ? comidasGuardadas.map((comida) => normalizarComida(comida))
         : [],
     [comidasGuardadas]
+  );
+
+  const favoritos = useMemo(
+    () =>
+      Array.isArray(favoritosGuardados)
+        ? favoritosGuardados.map((favorito) => normalizarFavorito(favorito))
+        : [],
+    [favoritosGuardados]
+  );
+
+  const pesos = useMemo(
+    () => ordenarPesosCronologico(pesosGuardados),
+    [pesosGuardados]
   );
 
   const comidasDelDia = useMemo(
@@ -75,6 +108,19 @@ function App() {
     window.scrollTo(0, 0);
   }, [vista]);
 
+  useEffect(() => {
+    const manejarErrorAlmacen = (evento) => {
+      const detalle = evento?.detail;
+      if (detalle?.error) {
+        setErrorAlmacenamiento(detalle.error);
+      }
+    };
+
+    window.addEventListener(EVENTO_ERROR_ALMACENAMIENTO, manejarErrorAlmacen);
+    return () =>
+      window.removeEventListener(EVENTO_ERROR_ALMACENAMIENTO, manejarErrorAlmacen);
+  }, []);
+
   const mostrarAviso = (tipo, texto) => setAviso({ tipo, texto });
 
   const cambiarVista = useCallback((nuevaVista) => {
@@ -87,11 +133,11 @@ function App() {
 
   const guardarComida = useCallback(
     (comida) => {
-      if (!comida) return;
+      if (!comida) return { ok: false };
 
       const esEdicion = comidas.some((item) => item.id === comida.id);
 
-      setComidasGuardadas((anteriores) => {
+      const resultado = setComidasGuardadas((anteriores) => {
         const lista = Array.isArray(anteriores)
           ? anteriores.map((item) => normalizarComida(item))
           : [];
@@ -127,38 +173,244 @@ function App() {
         return [...lista, comidaFinal];
       });
 
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
       mostrarAviso(
         'exito',
         esEdicion ? 'Comida actualizada correctamente.' : 'Comida guardada correctamente.'
       );
       setVista('hoy');
+      return { ok: true };
     },
     [comidas, fecha, setComidasGuardadas]
   );
 
+  const duplicarComida = useCallback(
+    (comidaOriginal, fechaDestino = fecha) => {
+      if (!comidaOriginal) return { ok: false };
+
+      const hoyISO = obtenerFechaLocalISO();
+      const destinoISO = fechaDestino || fecha || hoyISO;
+      const ahora = new Date();
+      const fechaBase = fechaDesdeISO(destinoISO) || new Date();
+
+      fechaBase.setHours(
+        ahora.getHours(),
+        ahora.getMinutes(),
+        ahora.getSeconds(),
+        0
+      );
+
+      const copiaComida = normalizarComida({
+        ...comidaOriginal,
+        id: crearIdComida(),
+        creadoEn: fechaBase.toISOString(),
+        ingredientes: Array.isArray(comidaOriginal.ingredientes)
+          ? comidaOriginal.ingredientes.map((item) => ({ ...item }))
+          : undefined,
+      });
+
+      const resultado = setComidasGuardadas((anteriores) => {
+        const lista = Array.isArray(anteriores)
+          ? anteriores.map((item) => normalizarComida(item))
+          : [];
+        return [...lista, copiaComida];
+      });
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
+      mostrarAviso(
+        'exito',
+        destinoISO === hoyISO && fecha !== hoyISO
+          ? 'Comida duplicada en Hoy.'
+          : 'Comida duplicada correctamente.'
+      );
+      return { ok: true, comida: copiaComida };
+    },
+    [fecha, setComidasGuardadas]
+  );
+
   const eliminarComida = useCallback(
     (id) => {
-      setComidasGuardadas((anteriores) =>
+      const resultado = setComidasGuardadas((anteriores) =>
         Array.isArray(anteriores)
           ? anteriores.filter((comida) => comida.id !== id)
           : []
       );
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
       mostrarAviso('exito', 'Comida eliminada.');
+      return { ok: true };
     },
     [setComidasGuardadas]
   );
 
   const guardarPerfil = useCallback(
     (nuevoPerfil) => {
-      setPerfilGuardado(normalizarPerfil(nuevoPerfil));
+      const resultado = setPerfilGuardado(normalizarPerfil(nuevoPerfil));
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
       setPerfilConfigurado(true);
+      return { ok: true };
     },
     [setPerfilGuardado]
+  );
+
+  const guardarFavorito = useCallback(
+    (plato) => {
+      if (!plato) return { ok: false };
+
+      const nuevoFavorito = normalizarFavorito({
+        ...plato,
+        id: undefined,
+        creadoEn: new Date().toISOString(),
+      });
+
+      const resultado = setFavoritosGuardados((anteriores) => {
+        const lista = Array.isArray(anteriores)
+          ? anteriores.map((item) => normalizarFavorito(item))
+          : [];
+        return [nuevoFavorito, ...lista];
+      });
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
+      mostrarAviso('exito', 'Plato añadido a favoritos.');
+      return { ok: true, favorito: nuevoFavorito };
+    },
+    [setFavoritosGuardados]
+  );
+
+  const eliminarFavorito = useCallback(
+    (id) => {
+      const resultado = setFavoritosGuardados((anteriores) =>
+        Array.isArray(anteriores)
+          ? anteriores.filter((favorito) => favorito.id !== id)
+          : []
+      );
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
+      mostrarAviso('exito', 'Plato eliminado de favoritos.');
+      return { ok: true };
+    },
+    [setFavoritosGuardados]
+  );
+
+  const guardarPeso = useCallback(
+    (nuevoRegistro) => {
+      const { lista, registro, actualizoExistente, esMasReciente } =
+        guardarRegistroPesoEnLista(pesosGuardados, nuevoRegistro);
+
+      if (!registro) {
+        return { ok: false, error: 'Los datos del pesaje no son válidos.' };
+      }
+
+      const resultadoPesos = setPesosGuardados(lista);
+      if (resultadoPesos && !resultadoPesos.ok) {
+        setErrorAlmacenamiento(resultadoPesos.error);
+        mostrarAviso('error', resultadoPesos.error);
+        return resultadoPesos;
+      }
+
+      let sincronizadoPerfil = false;
+
+      if (esMasReciente) {
+        const resultadoPerfil = setPerfilGuardado((anterior) =>
+          normalizarPerfil({
+            ...normalizarPerfil(anterior),
+            pesoKg: registro.pesoKg,
+          })
+        );
+
+        if (resultadoPerfil && !resultadoPerfil.ok) {
+          setErrorAlmacenamiento(resultadoPerfil.error);
+          mostrarAviso('error', resultadoPerfil.error);
+          return resultadoPerfil;
+        }
+
+        setPerfilConfigurado(true);
+        sincronizadoPerfil = true;
+      }
+
+      setErrorAlmacenamiento('');
+      mostrarAviso(
+        'exito',
+        sincronizadoPerfil
+          ? 'Peso guardado y sincronizado con tu perfil.'
+          : actualizoExistente
+            ? 'Registro de peso actualizado.'
+            : 'Registro de peso guardado.'
+      );
+
+      return {
+        ok: true,
+        registro,
+        actualizoExistente,
+        sincronizadoPerfil,
+      };
+    },
+    [pesosGuardados, setPerfilGuardado, setPesosGuardados]
+  );
+
+  const eliminarPeso = useCallback(
+    (fechaPeso) => {
+      const resultado = setPesosGuardados((anteriores) =>
+        ordenarPesosCronologico(anteriores).filter(
+          (item) => item.fecha !== fechaPeso
+        )
+      );
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
+      mostrarAviso('exito', 'Registro de peso eliminado.');
+      return { ok: true };
+    },
+    [setPesosGuardados]
   );
 
   const alImportarRespaldo = useCallback(() => {
     recargarPerfil();
     recargarComidas();
+    recargarFavoritos();
+    recargarPesos();
     setFecha(obtenerFechaLocalISO());
 
     try {
@@ -166,7 +418,7 @@ function App() {
     } catch {
       setPerfilConfigurado(false);
     }
-  }, [recargarPerfil, recargarComidas]);
+  }, [recargarPerfil, recargarComidas, recargarFavoritos, recargarPesos]);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -191,6 +443,44 @@ function App() {
       </header>
 
       <main className="contenedor-app pb-32 pt-5">
+        {errorAlmacenamiento ? (
+          <section
+            role="alert"
+            className="mb-4 rounded-3xl border border-rose-200 bg-rose-50 p-4 text-rose-800 shadow-sm"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-rose-600" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-rose-900">
+                  Almacenamiento local lleno
+                </p>
+                <p className="mt-1 text-xs leading-5 text-rose-800">
+                  {errorAlmacenamiento}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {vista !== 'perfil' ? (
+                    <button
+                      type="button"
+                      onClick={() => setVista('perfil')}
+                      className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                    >
+                      Ir a copias de seguridad
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setErrorAlmacenamiento('')}
+                    className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-white px-3 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  >
+                    <X size={15} aria-hidden="true" />
+                    Cerrar aviso
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
         {vista === 'hoy' ? (
           <div className="space-y-4">
             {!perfilConfigurado ? (
@@ -227,11 +517,16 @@ function App() {
             <Dashboard
               plan={plan}
               comidas={comidasDelDia}
+              favoritos={favoritos}
               fecha={fecha}
               onCambiarFecha={setFecha}
               onGuardarComida={guardarComida}
+              onDuplicarComida={duplicarComida}
               onEliminarComida={eliminarComida}
+              onGuardarFavorito={guardarFavorito}
+              onEliminarFavorito={eliminarFavorito}
               onAbrirEscaner={() => setVista('escanear')}
+              onAbrirProgreso={() => setVista('progreso')}
             />
           </div>
         ) : null}
@@ -239,8 +534,22 @@ function App() {
         {vista === 'escanear' ? (
           <MealScanner
             fecha={fecha}
+            favoritos={favoritos}
             onGuardarComida={guardarComida}
+            onGuardarFavorito={guardarFavorito}
+            onEliminarFavorito={eliminarFavorito}
             onIrAPerfil={() => setVista('perfil')}
+          />
+        ) : null}
+
+        {vista === 'progreso' ? (
+          <ProgressView
+            perfil={perfil}
+            plan={plan}
+            pesos={pesos}
+            comidas={comidas}
+            onGuardarPeso={guardarPeso}
+            onEliminarPeso={eliminarPeso}
           />
         ) : null}
 

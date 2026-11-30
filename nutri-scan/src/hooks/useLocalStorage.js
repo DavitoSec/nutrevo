@@ -9,11 +9,23 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  normalizarComida,
+  normalizarFavorito,
+} from '../utils/mealUtils.js';
+import { ordenarPesosCronologico } from '../utils/progressUtils.js';
 
 export const PREFIJO_CLAVES = 'nutriscan_';
 export const VERSION_RESPALDO = 1;
 export const NOMBRE_APP_RESPALDO = 'NutriScan';
-export const TAMANIO_MAXIMO_RESPALDO = 5 * 1024 * 1024;
+export const TAMANIO_MAXIMO_RESPALDO = 8 * 1024 * 1024;
+export const UMBRAL_AVISO_IMAGEN_BYTES = 280 * 1024;
+export const TOPE_ESTRICTO_IMAGEN_BYTES = 1024 * 1024;
+export const UMBRAL_AVISO_TOTAL_BYTES = 2.5 * 1024 * 1024;
+export const TOPE_ESTRICTO_TOTAL_BYTES = 4.5 * 1024 * 1024;
+export const EVENTO_ERROR_ALMACENAMIENTO = 'nutriscan:storage-error';
+export const MENSAJE_CUOTA_LLENA =
+  'Se alcanzó el límite de almacenamiento del navegador (localStorage). Exporta una copia de seguridad y elimina comidas antiguas (sobre todo con foto) para liberar espacio.';
 
 const CLAVES_EXCLUIDAS = new Set(['nutriscan_api_key']);
 
@@ -51,20 +63,65 @@ function leerDeAlmacen(clave, valorPorDefecto) {
   }
 }
 
+/**
+ * Detecta si un error de almacenamiento corresponde a cuota llena en localStorage.
+ *
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function esErrorCuotaAlmacenamiento(error) {
+  if (!error || typeof error !== 'object') return false;
+
+  if (
+    error.name === 'QuotaExceededError' ||
+    error.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    error.code === 22 ||
+    error.code === 1014
+  ) {
+    return true;
+  }
+
+  const mensaje = String(error.message || '').toLowerCase();
+  return mensaje.includes('quota') || mensaje.includes('storage');
+}
+
+function notificarErrorAlmacenamiento(resultado) {
+  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') return;
+
+  window.dispatchEvent(
+    new CustomEvent(EVENTO_ERROR_ALMACENAMIENTO, {
+      detail: resultado,
+    })
+  );
+}
+
 function escribirEnAlmacen(clave, valor) {
-  if (!esNavegador()) return false;
+  if (!esNavegador()) {
+    return {
+      ok: false,
+      esCuota: false,
+      error: 'El almacenamiento local no está disponible.',
+    };
+  }
 
   try {
     if (valor === undefined) {
       window.localStorage.removeItem(clave);
-      return true;
+      return { ok: true };
     }
 
     window.localStorage.setItem(clave, JSON.stringify(valor));
-    return true;
+    return { ok: true };
   } catch (error) {
     console.warn('No se pudo guardar la información en el almacenamiento local.', error);
-    return false;
+    const esCuota = esErrorCuotaAlmacenamiento(error);
+    return {
+      ok: false,
+      esCuota,
+      error: esCuota
+        ? MENSAJE_CUOTA_LLENA
+        : 'No se pudo guardar la información en el almacenamiento local.',
+    };
   }
 }
 
@@ -111,9 +168,16 @@ export function useLocalStorage(clave, valorInicial) {
       const siguiente =
         typeof nuevoValor === 'function' ? nuevoValor(anterior) : nuevoValor;
 
+      const resultado = escribirEnAlmacen(claveFinal, siguiente);
+
+      if (!resultado.ok) {
+        notificarErrorAlmacenamiento(resultado);
+        return resultado;
+      }
+
       valorRef.current = siguiente;
       setValorEstado(siguiente);
-      escribirEnAlmacen(claveFinal, siguiente);
+      return resultado;
     },
     [claveFinal]
   );
@@ -188,6 +252,11 @@ export function crearRespaldo() {
 
       const valor = window.localStorage.getItem(clave);
       if (valor !== null) datos[clave] = valor;
+    }
+
+    // Garantiza que la colección de favoritos siempre viaje en el respaldo.
+    if (!Object.prototype.hasOwnProperty.call(datos, 'nutriscan_favoritos')) {
+      datos.nutriscan_favoritos = '[]';
     }
 
     return {
@@ -339,15 +408,240 @@ export function validarRespaldo(respaldo) {
   return { ok: true, datos, omitidos };
 }
 
+function parsearJsonSeguro(valor, respaldo = null) {
+  if (typeof valor !== 'string') return valor ?? respaldo;
+  try {
+    return JSON.parse(valor);
+  } catch {
+    return respaldo;
+  }
+}
+
+function calcularBytesImagenDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    return 0;
+  }
+  const idx = dataUrl.indexOf(',');
+  if (idx < 0) return dataUrl.length;
+  const base64 = dataUrl.slice(idx + 1).replace(/=+$/, '');
+  return Math.floor((base64.length * 3) / 4);
+}
+
+/**
+ * Formatea un tamaño en bytes para mostrarlo al usuario en español.
+ *
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function formatearTamanioAlmacenamiento(bytes) {
+  const valor = Math.max(0, Number(bytes) || 0);
+  if (valor < 1024) return `${Math.round(valor)} B`;
+  if (valor < 1024 * 1024) {
+    return `${Math.round(valor / 1024)} KB`;
+  }
+  return `${new Intl.NumberFormat('es-ES', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 2,
+  }).format(valor / (1024 * 1024))} MB`;
+}
+
+function firmaFavorito(item) {
+  return [
+    String(item.nombre || '').trim().toLowerCase(),
+    Math.round(Number(item.calorias) || 0),
+    Math.round((Number(item.proteinas) || 0) * 10),
+    Math.round((Number(item.carbohidratos) || 0) * 10),
+    Math.round((Number(item.grasas) || 0) * 10),
+    String(item.nota || '').trim().toLowerCase(),
+  ].join('|');
+}
+
+function validarListaFavoritos(entrada, omitirImagenesPesadas = false) {
+  if (!Array.isArray(entrada)) return { lista: [], imagenesOmitidas: 0 };
+
+  const lista = [];
+  const idsVistos = new Set();
+  const firmasVistas = new Set();
+  let imagenesOmitidas = 0;
+
+  for (const crudo of entrada) {
+    if (!crudo || typeof crudo !== 'object' || Array.isArray(crudo)) continue;
+    const nombre = String(crudo.nombre || '').trim();
+    if (!nombre) continue;
+
+    let item = normalizarFavorito(crudo);
+    if (
+      omitirImagenesPesadas &&
+      item.imagen &&
+      calcularBytesImagenDataUrl(item.imagen) >= UMBRAL_AVISO_IMAGEN_BYTES
+    ) {
+      item = { ...item, imagen: null };
+      imagenesOmitidas += 1;
+    }
+
+    const firma = firmaFavorito(item);
+    if (idsVistos.has(item.id) || firmasVistas.has(firma)) continue;
+
+    idsVistos.add(item.id);
+    firmasVistas.add(firma);
+    lista.push(item);
+  }
+
+  return { lista, imagenesOmitidas };
+}
+
+function validarListaComidas(entrada, omitirImagenesPesadas = false) {
+  if (!Array.isArray(entrada)) return { lista: [], imagenesOmitidas: 0 };
+
+  const lista = [];
+  const idsVistos = new Set();
+  let imagenesOmitidas = 0;
+
+  for (const crudo of entrada) {
+    if (!crudo || typeof crudo !== 'object' || Array.isArray(crudo)) continue;
+    let item = normalizarComida(crudo);
+    if (
+      omitirImagenesPesadas &&
+      item.imagen &&
+      calcularBytesImagenDataUrl(item.imagen) >= UMBRAL_AVISO_IMAGEN_BYTES
+    ) {
+      item = { ...item, imagen: null };
+      imagenesOmitidas += 1;
+    }
+
+    if (idsVistos.has(item.id)) continue;
+    idsVistos.add(item.id);
+    lista.push(item);
+  }
+
+  return { lista, imagenesOmitidas };
+}
+
+async function parsearEntradaRespaldo(entrada) {
+  try {
+    if (typeof entrada === 'string') {
+      return { ok: true, respaldo: JSON.parse(entrada) };
+    }
+
+    if (
+      entrada &&
+      typeof entrada === 'object' &&
+      typeof entrada.text === 'function'
+    ) {
+      if (entrada.size > TAMANIO_MAXIMO_RESPALDO) {
+        return {
+          ok: false,
+          error: 'El archivo de respaldo supera el tamaño máximo permitido de 8 MB.',
+        };
+      }
+
+      const texto = await entrada.text();
+      return { ok: true, respaldo: JSON.parse(texto) };
+    }
+
+    if (entrada && typeof entrada === 'object') {
+      return { ok: true, respaldo: entrada };
+    }
+
+    return { ok: false, error: 'Selecciona un archivo de respaldo válido.' };
+  } catch {
+    return {
+      ok: false,
+      error: 'No se pudo leer el archivo. Comprueba que sea un JSON válido.',
+    };
+  }
+}
+
+/**
+ * Inspecciona un respaldo antes de importarlo para detectar el contenido y
+ * advertir sobre imágenes pesadas o exceso de almacenamiento local.
+ *
+ * @param {File|Blob|string|object} entrada
+ * @returns {Promise<object>}
+ */
+export async function analizarRespaldoAntesDeImportar(entrada) {
+  const lectura = await parsearEntradaRespaldo(entrada);
+  if (!lectura.ok) return lectura;
+
+  const validacion = validarRespaldo(lectura.respaldo);
+  if (!validacion.ok) return validacion;
+
+  const comidas = parsearJsonSeguro(validacion.datos.nutriscan_comidas, []);
+  const favoritos = parsearJsonSeguro(validacion.datos.nutriscan_favoritos, []);
+  const pesos = parsearJsonSeguro(validacion.datos.nutriscan_pesos, []);
+
+  const elementosConImagen = [
+    ...(Array.isArray(comidas) ? comidas : []),
+    ...(Array.isArray(favoritos) ? favoritos : []),
+  ];
+
+  let totalImagenes = 0;
+  let imagenesConAviso = 0;
+  let imagenesExcesivas = 0;
+  let maxImagenBytes = 0;
+  let bytesImagenesTotal = 0;
+
+  for (const item of elementosConImagen) {
+    if (!item || typeof item !== 'object' || typeof item.imagen !== 'string') {
+      continue;
+    }
+
+    const bytes = calcularBytesImagenDataUrl(item.imagen);
+    if (bytes <= 0) continue;
+
+    totalImagenes += 1;
+    bytesImagenesTotal += bytes;
+    if (bytes > maxImagenBytes) maxImagenBytes = bytes;
+    if (bytes >= UMBRAL_AVISO_IMAGEN_BYTES) imagenesConAviso += 1;
+    if (bytes > TOPE_ESTRICTO_IMAGEN_BYTES) imagenesExcesivas += 1;
+  }
+
+  let impactoEstimadoBytes = 0;
+  for (const valor of Object.values(validacion.datos)) {
+    const texto = typeof valor === 'string' ? valor : JSON.stringify(valor) || '';
+    impactoEstimadoBytes += texto.length * 2;
+  }
+
+  const superaTopeEstricto =
+    imagenesExcesivas > 0 || impactoEstimadoBytes > TOPE_ESTRICTO_TOTAL_BYTES;
+  const superaUmbralAviso =
+    imagenesConAviso > 0 || impactoEstimadoBytes >= UMBRAL_AVISO_TOTAL_BYTES;
+
+  return {
+    ok: true,
+    respaldo: lectura.respaldo,
+    validacion,
+    resumen: {
+      totalComidas: Array.isArray(comidas) ? comidas.length : 0,
+      totalFavoritos: Array.isArray(favoritos) ? favoritos.length : 0,
+      totalPesos: Array.isArray(pesos) ? pesos.length : 0,
+      tienePerfil: Boolean(validacion.datos.nutriscan_perfil),
+      omitidos: validacion.omitidos,
+    },
+    imagenes: {
+      totalImagenes,
+      imagenesConAviso,
+      imagenesExcesivas,
+      maxImagenBytes,
+      bytesImagenesTotal,
+      impactoEstimadoBytes,
+      superaUmbralAviso,
+      superaTopeEstricto,
+    },
+  };
+}
+
 /**
  * Importa un respaldo desde un archivo .json o desde el texto JSON.
  *
  * @param {File|Blob|string|object} entrada
- * @param {{ reemplazar?: boolean }} opciones
+ * @param {{ reemplazar?: boolean, omitirImagenesPesadas?: boolean }} opciones
  * @returns {Promise<{
  *   ok: boolean,
  *   importados?: number,
  *   omitidos?: number,
+ *   imagenesOmitidas?: number,
+ *   requiereLimpiezaImagenes?: boolean,
  *   mensaje?: string,
  *   advertencia?: string,
  *   error?: string
@@ -358,44 +652,29 @@ export async function importarRespaldo(entrada, opciones = {}) {
     return { ok: false, error: 'El almacenamiento local no está disponible.' };
   }
 
-  let respaldo;
+  const analisis = await analizarRespaldoAntesDeImportar(entrada);
+  if (!analisis.ok) return analisis;
 
-  try {
-    if (typeof entrada === 'string') {
-      respaldo = JSON.parse(entrada);
-    } else if (
-      entrada &&
-      typeof entrada === 'object' &&
-      typeof entrada.text === 'function'
-    ) {
-      if (entrada.size > TAMANIO_MAXIMO_RESPALDO) {
-        return {
-          ok: false,
-          error: 'El archivo de respaldo supera el tamaño máximo de 5 MB.',
-        };
-      }
+  const { validacion, imagenes } = analisis;
+  const reemplazar = Boolean(opciones.reemplazar);
+  const omitirImagenesPesadas = Boolean(opciones.omitirImagenesPesadas);
 
-      const texto = await entrada.text();
-      respaldo = JSON.parse(texto);
-    } else if (entrada && typeof entrada === 'object') {
-      respaldo = entrada;
-    } else {
-      return { ok: false, error: 'Selecciona un archivo de respaldo válido.' };
-    }
-  } catch {
+  if (imagenes.superaTopeEstricto && !omitirImagenesPesadas) {
     return {
       ok: false,
-      error: 'No se pudo leer el archivo. Comprueba que sea un JSON válido.',
+      requiereLimpiezaImagenes: true,
+      error: `El respaldo supera el límite de seguridad (${formatearTamanioAlmacenamiento(
+        TOPE_ESTRICTO_IMAGEN_BYTES
+      )} por imagen o ${formatearTamanioAlmacenamiento(
+        TOPE_ESTRICTO_TOTAL_BYTES
+      )} en total). Activa la opción de omitir imágenes pesadas para importarlo sin dañar el almacenamiento.`,
     };
   }
 
-  const validacion = validarRespaldo(respaldo);
-  if (!validacion.ok) return validacion;
-
-  const reemplazar = Boolean(opciones.reemplazar);
   const clavesRespaldo = new Set(Object.keys(validacion.datos));
   let importados = 0;
   let omitidos = validacion.omitidos;
+  let imagenesOmitidas = 0;
 
   try {
     if (reemplazar) {
@@ -418,8 +697,52 @@ export async function importarRespaldo(entrada, opciones = {}) {
     }
 
     for (const [clave, valor] of Object.entries(validacion.datos)) {
-      const serializado =
-        typeof valor === 'string' ? valor : JSON.stringify(valor);
+      let serializado;
+
+      if (clave === 'nutriscan_favoritos') {
+        const importadosFavs = parsearJsonSeguro(valor, []);
+        const existentesFavs = reemplazar
+          ? []
+          : parsearJsonSeguro(window.localStorage.getItem(clave), []);
+        const combinados = [
+          ...(Array.isArray(existentesFavs) ? existentesFavs : []),
+          ...(Array.isArray(importadosFavs) ? importadosFavs : []),
+        ];
+        const resultadoFavs = validarListaFavoritos(
+          combinados,
+          omitirImagenesPesadas
+        );
+        imagenesOmitidas += resultadoFavs.imagenesOmitidas;
+        serializado = JSON.stringify(resultadoFavs.lista);
+      } else if (clave === 'nutriscan_comidas') {
+        const importadasComidas = parsearJsonSeguro(valor, []);
+        const existentesComidas = reemplazar
+          ? []
+          : parsearJsonSeguro(window.localStorage.getItem(clave), []);
+        const combinadas = [
+          ...(Array.isArray(existentesComidas) ? existentesComidas : []),
+          ...(Array.isArray(importadasComidas) ? importadasComidas : []),
+        ];
+        const resultadoComidas = validarListaComidas(
+          combinadas,
+          omitirImagenesPesadas
+        );
+        imagenesOmitidas += resultadoComidas.imagenesOmitidas;
+        serializado = JSON.stringify(resultadoComidas.lista);
+      } else if (clave === 'nutriscan_pesos' && !reemplazar) {
+        const importadosPesos = parsearJsonSeguro(valor, []);
+        const existentesPesos = parsearJsonSeguro(
+          window.localStorage.getItem(clave),
+          []
+        );
+        const combinadosPesos = ordenarPesosCronologico([
+          ...(Array.isArray(existentesPesos) ? existentesPesos : []),
+          ...(Array.isArray(importadosPesos) ? importadosPesos : []),
+        ]);
+        serializado = JSON.stringify(combinadosPesos);
+      } else {
+        serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
+      }
 
       if (serializado === undefined) {
         omitidos += 1;
@@ -431,9 +754,13 @@ export async function importarRespaldo(entrada, opciones = {}) {
     }
   } catch (error) {
     console.warn('No se pudo completar la importación del respaldo.', error);
+    const esCuota = esErrorCuotaAlmacenamiento(error);
     return {
       ok: false,
-      error: 'No se pudo guardar el respaldo. Es posible que el almacenamiento esté lleno.',
+      esCuota,
+      error: esCuota
+        ? MENSAJE_CUOTA_LLENA
+        : 'No se pudo guardar el respaldo en el almacenamiento local.',
     };
   }
 
@@ -444,18 +771,30 @@ export async function importarRespaldo(entrada, opciones = {}) {
     };
   }
 
-  const advertencia =
-    validacion.omitidos > 0
-      ? 'Algunos datos no compatibles o credenciales fueron omitidos por seguridad.'
-      : undefined;
+  const notas = [];
+  if (validacion.omitidos > 0) {
+    notas.push(
+      'Algunos datos no compatibles o credenciales fueron omitidos por seguridad.'
+    );
+  }
+  if (imagenesOmitidas > 0) {
+    notas.push(
+      `Se omitieron ${imagenesOmitidas} ${
+        imagenesOmitidas === 1 ? 'imagen pesada' : 'imágenes pesadas'
+      } para proteger el espacio del navegador.`
+    );
+  }
+
+  const advertencia = notas.length > 0 ? notas.join(' ') : undefined;
 
   return {
     ok: true,
     importados,
     omitidos,
+    imagenesOmitidas,
     mensaje: reemplazar
       ? `Se importaron ${importados} ${importados === 1 ? 'grupo de datos' : 'grupos de datos'} y se reemplazó la información anterior.`
-      : `Se importaron ${importados} ${importados === 1 ? 'grupo de datos' : 'grupos de datos'} y se conservó la información existente.`,
+      : `Se importaron ${importados} ${importados === 1 ? 'grupo de datos' : 'grupos de datos'} y se conservaron y fusionaron los datos existentes.`,
     ...(advertencia ? { advertencia } : {}),
   };
 }

@@ -2,11 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
+  CheckCircle2,
+  Database,
+  Plus,
   Save,
   Sparkles,
+  Star,
+  Trash2,
   X,
 } from 'lucide-react';
-import { crearIdComida } from '../utils/mealUtils';
+import FoodDatabaseModal from './FoodDatabaseModal';
+import {
+  TOMAS_COMIDA,
+  calcularValoresIngrediente,
+  crearIdComida,
+  normalizarListaIngredientes,
+  normalizarToma,
+  obtenerTomaPorHora,
+  sumarIngredientesPlato,
+} from '../utils/mealUtils';
 import { etiquetaFecha } from '../utils/dateUtils';
 
 const FACTORES_RACION = [0.5, 0.75, 1, 1.25, 1.5];
@@ -23,6 +37,14 @@ const TEXTOS_MODO = {
   revisar: {
     titulo: 'Revisar comida',
     subtitulo: 'Ajusta la estimación de la IA antes de guardarla.',
+  },
+  favorito: {
+    titulo: 'Registrar favorito',
+    subtitulo: 'Ajusta la ración o los valores antes de guardar el plato.',
+  },
+  codigo_barras: {
+    titulo: 'Revisar producto',
+    subtitulo: 'Ajusta la ración o completa los valores antes de guardarlo.',
   },
 };
 
@@ -49,11 +71,14 @@ function MealEditorModal({
   notaInicial = '',
   confianza = null,
   fecha = '',
+  errorExterno = '',
   onCerrar,
   onGuardar,
+  onGuardarFavorito,
 }) {
   const [formulario, setFormulario] = useState({
     nombre: '',
+    toma: obtenerTomaPorHora(),
     calorias: '',
     proteinas: '',
     carbohidratos: '',
@@ -70,6 +95,10 @@ function MealEditorModal({
   const [factorActivo, setFactorActivo] = useState(1);
   const [baseBloqueada, setBaseBloqueada] = useState(true);
   const [error, setError] = useState('');
+  const [guardadoEnFavoritos, setGuardadoEnFavoritos] = useState(false);
+  const [ingredientes, setIngredientes] = useState([]);
+  const [ingredientesBase, setIngredientesBase] = useState([]);
+  const [contextoBD, setContextoBD] = useState(null);
   const nombreRef = useRef(null);
 
   useEffect(() => {
@@ -77,6 +106,10 @@ function MealEditorModal({
 
     const inicial = {
       nombre: comidaInicial?.nombre || '',
+      toma: normalizarToma(
+        comidaInicial?.toma,
+        comidaInicial?.creadoEn || new Date()
+      ),
       calorias:
         comidaInicial?.calorias !== undefined && comidaInicial?.calorias !== null
           ? String(comidaInicial.calorias)
@@ -98,7 +131,13 @@ function MealEditorModal({
       imagen: comidaInicial?.imagen || imagenInicial || null,
     };
 
+    const listaIngredientes = normalizarListaIngredientes(
+      comidaInicial?.ingredientes || []
+    );
+
     setFormulario(inicial);
+    setIngredientes(listaIngredientes);
+    setIngredientesBase(listaIngredientes);
     setValoresBase({
       calorias: aNumero(inicial.calorias),
       proteinas: aNumero(inicial.proteinas),
@@ -112,6 +151,8 @@ function MealEditorModal({
       )
     );
     setError('');
+    setGuardadoEnFavoritos(false);
+    setContextoBD(null);
 
     const temporizador = window.setTimeout(() => nombreRef.current?.focus(), 100);
     return () => window.clearTimeout(temporizador);
@@ -124,7 +165,7 @@ function MealEditorModal({
     document.body.style.overflow = 'hidden';
 
     const manejarTecla = (evento) => {
-      if (evento.key === 'Escape') onCerrar?.();
+      if (evento.key === 'Escape' && !contextoBD) onCerrar?.();
     };
 
     window.addEventListener('keydown', manejarTecla);
@@ -133,16 +174,58 @@ function MealEditorModal({
       document.body.style.overflow = overflowOriginal;
       window.removeEventListener('keydown', manejarTecla);
     };
-  }, [abierto, onCerrar]);
+  }, [abierto, contextoBD, onCerrar]);
 
   if (!abierto) return null;
 
   const textos = TEXTOS_MODO[modo] || TEXTOS_MODO.nueva;
   const puedeEscalar =
+    ingredientesBase.length > 0 ||
     valoresBase.calorias > 0 ||
     valoresBase.proteinas > 0 ||
     valoresBase.carbohidratos > 0 ||
     valoresBase.grasas > 0;
+
+  const sincronizarTotalesDesdeIngredientes = (nuevaLista, actualizarBase = true) => {
+    const totales = sumarIngredientesPlato(nuevaLista);
+    setIngredientes(nuevaLista);
+
+    if (actualizarBase) {
+      setIngredientesBase(nuevaLista);
+      setValoresBase({
+        calorias: totales.calorias,
+        proteinas: totales.proteinas,
+        carbohidratos: totales.carbohidratos,
+        grasas: totales.grasas,
+      });
+      setFactorActivo(1);
+    }
+
+    setFormulario((anterior) => ({
+      ...anterior,
+      calorias: String(totales.calorias),
+      proteinas: String(totales.proteinas),
+      carbohidratos: String(totales.carbohidratos),
+      grasas: String(totales.grasas),
+    }));
+    setBaseBloqueada(totales.calorias > 0);
+    setError('');
+    setGuardadoEnFavoritos(false);
+  };
+
+  const cambiarGramosIngrediente = (idIngrediente, textoGramos) => {
+    const gramos = Math.max(0, aNumero(textoGramos));
+    const nuevaLista = ingredientes.map((item) =>
+      item.id === idIngrediente ? { ...item, gramos } : item
+    );
+    setFactorActivo(null);
+    sincronizarTotalesDesdeIngredientes(nuevaLista, true);
+  };
+
+  const eliminarIngrediente = (idIngrediente) => {
+    const nuevaLista = ingredientes.filter((item) => item.id !== idIngrediente);
+    sincronizarTotalesDesdeIngredientes(nuevaLista, true);
+  };
 
   const actualizarCampo = (campo, valor) => {
     const siguiente = { ...formulario, [campo]: valor };
@@ -164,11 +247,32 @@ function MealEditorModal({
     }
 
     setError('');
+    setGuardadoEnFavoritos(false);
   };
 
   const aplicarFactor = (factor) => {
     setFactorActivo(factor);
     setBaseBloqueada(true);
+
+    if (ingredientesBase.length > 0) {
+      const escalados = ingredientesBase.map((item) => ({
+        ...item,
+        gramos: Math.max(0, redondearUnDecimal(item.gramos * factor)),
+      }));
+      const totales = sumarIngredientesPlato(escalados);
+      setIngredientes(escalados);
+      setFormulario((anterior) => ({
+        ...anterior,
+        calorias: String(totales.calorias),
+        proteinas: String(totales.proteinas),
+        carbohidratos: String(totales.carbohidratos),
+        grasas: String(totales.grasas),
+      }));
+      setError('');
+      setGuardadoEnFavoritos(false);
+      return;
+    }
+
     setFormulario((anterior) => ({
       ...anterior,
       calorias: String(Math.round(valoresBase.calorias * factor)),
@@ -179,11 +283,10 @@ function MealEditorModal({
       grasas: String(redondearUnDecimal(valoresBase.grasas * factor)),
     }));
     setError('');
+    setGuardadoEnFavoritos(false);
   };
 
-  const guardar = (evento) => {
-    evento.preventDefault();
-
+  const construirDatosComida = () => {
     const nombre = formulario.nombre.trim();
     const calorias = aNumero(formulario.calorias);
     const proteinas = aNumero(formulario.proteinas);
@@ -192,30 +295,152 @@ function MealEditorModal({
 
     if (!nombre) {
       setError('Escribe un nombre para la comida.');
-      return;
+      return null;
     }
 
     if (calorias <= 0) {
       setError('Introduce unas calorías mayores que cero.');
-      return;
+      return null;
     }
 
     if ([calorias, proteinas, carbohidratos, grasas].some((valor) => valor < 0)) {
       setError('Los valores nutricionales no pueden ser negativos.');
-      return;
+      return null;
     }
 
-    onGuardar?.({
-      id: comidaInicial?.id || crearIdComida(),
+    const resultado = {
       nombre: nombre.slice(0, 160),
+      toma: normalizarToma(formulario.toma, comidaInicial?.creadoEn || new Date()),
       calorias: Math.round(calorias),
       proteinas: redondearUnDecimal(proteinas),
       carbohidratos: redondearUnDecimal(carbohidratos),
       grasas: redondearUnDecimal(grasas),
       imagen: formulario.imagen || null,
       nota: formulario.nota.trim().slice(0, 500),
+    };
+
+    if (ingredientes.length > 0) {
+      resultado.ingredientes = ingredientes;
+    }
+
+    return resultado;
+  };
+
+  const guardar = (evento) => {
+    evento.preventDefault();
+
+    const datos = construirDatosComida();
+    if (!datos) return;
+
+    onGuardar?.({
+      ...datos,
+      id: comidaInicial?.id || crearIdComida(),
       creadoEn: comidaInicial?.creadoEn || new Date().toISOString(),
     });
+  };
+
+  const agregarAFavoritos = () => {
+    if (!onGuardarFavorito) return;
+
+    const datos = construirDatosComida();
+    if (!datos) return;
+
+    const resultado = onGuardarFavorito(datos);
+    if (resultado && resultado.ok === false) {
+      setError(
+        resultado.error || 'No se pudo añadir el plato a favoritos.'
+      );
+      return;
+    }
+
+    setError('');
+    setGuardadoEnFavoritos(true);
+  };
+
+  const seleccionarDesdeBaseDatos = (alimento, accion) => {
+    const nuevoIngrediente = alimento.ingrediente
+      ? normalizarListaIngredientes([alimento.ingrediente])[0]
+      : null;
+
+    if (contextoBD?.modo === 'reemplazar_ingrediente' && nuevoIngrediente) {
+      const nuevaLista = ingredientes.map((item) =>
+        item.id === contextoBD.ingredienteId
+          ? { ...nuevoIngrediente, id: item.id }
+          : item
+      );
+      sincronizarTotalesDesdeIngredientes(nuevaLista, true);
+      setContextoBD(null);
+      return;
+    }
+
+    if (contextoBD?.modo === 'agregar_ingrediente' && nuevoIngrediente) {
+      const nuevaLista = [...ingredientes, nuevoIngrediente];
+      if (!formulario.nombre.trim()) {
+        setFormulario((anterior) => ({
+          ...anterior,
+          nombre: alimento.nombre.slice(0, 160),
+        }));
+      }
+      sincronizarTotalesDesdeIngredientes(nuevaLista, true);
+      setContextoBD(null);
+      return;
+    }
+
+    const sumar = accion === 'sumar';
+    const nombreActual = formulario.nombre.trim();
+    const notaActual = formulario.nota.trim();
+
+    const nuevoNombre =
+      sumar && nombreActual
+        ? `${nombreActual} + ${alimento.nombre}`.slice(0, 160)
+        : alimento.nombre.slice(0, 160);
+    const nuevasCalorias = sumar
+      ? Math.round(aNumero(formulario.calorias) + alimento.calorias)
+      : alimento.calorias;
+    const nuevasProteinas = sumar
+      ? redondearUnDecimal(aNumero(formulario.proteinas) + alimento.proteinas)
+      : alimento.proteinas;
+    const nuevosCarbohidratos = sumar
+      ? redondearUnDecimal(
+          aNumero(formulario.carbohidratos) + alimento.carbohidratos
+        )
+      : alimento.carbohidratos;
+    const nuevasGrasas = sumar
+      ? redondearUnDecimal(aNumero(formulario.grasas) + alimento.grasas)
+      : alimento.grasas;
+    const nuevaNota =
+      sumar && notaActual
+        ? `${notaActual} · ${alimento.nota}`.slice(0, 500)
+        : alimento.nota;
+
+    const nuevaListaIngredientes = nuevoIngrediente
+      ? sumar
+        ? [...ingredientes, nuevoIngrediente]
+        : [nuevoIngrediente]
+      : ingredientes;
+
+    setIngredientes(nuevaListaIngredientes);
+    setIngredientesBase(nuevaListaIngredientes);
+    setFormulario((anterior) => ({
+      ...anterior,
+      nombre: nuevoNombre,
+      calorias: String(nuevasCalorias),
+      proteinas: String(nuevasProteinas),
+      carbohidratos: String(nuevosCarbohidratos),
+      grasas: String(nuevasGrasas),
+      nota: nuevaNota,
+    }));
+    setValoresBase({
+      calorias: nuevasCalorias,
+      proteinas: nuevasProteinas,
+      carbohidratos: nuevosCarbohidratos,
+      grasas: nuevasGrasas,
+    });
+    setFactorActivo(1);
+    setBaseBloqueada(true);
+    setError('');
+    setGuardadoEnFavoritos(false);
+    setContextoBD(null);
   };
 
   return (
@@ -235,7 +460,11 @@ function MealEditorModal({
         <header className="flex items-start gap-3 border-b border-slate-200 px-5 py-4">
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-marca-600">
-              {modo === 'revisar' ? 'Estimación de IA' : 'Registro de comida'}
+              {modo === 'revisar'
+                ? 'Estimación de IA'
+                : modo === 'codigo_barras'
+                  ? 'Open Food Facts'
+                  : 'Registro de comida'}
             </p>
             <h2
               id="meal-editor-title"
@@ -294,17 +523,169 @@ function MealEditorModal({
               </div>
             ) : null}
 
-            {error ? (
+            {error || errorExterno ? (
               <div
                 role="alert"
                 className="mb-5 flex items-start gap-2 rounded-2xl bg-rose-50 px-3 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-200"
               >
                 <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{error}</span>
+                <span>{error || errorExterno}</span>
               </div>
             ) : null}
 
             <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setContextoBD({ modo: 'general' })}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-marca-200 bg-marca-50/80 px-4 py-2.5 text-sm font-semibold text-marca-800 transition hover:bg-marca-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+              >
+                <Database size={18} aria-hidden="true" />
+                Abrir base de datos
+              </button>
+
+              {ingredientes.length > 0 ? (
+                <section className="rounded-3xl border border-slate-200/80 bg-slate-50/80 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Ingredientes ({ingredientes.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Calculado en cliente con BEDCA / USDA
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const resumen = sumarIngredientesPlato(ingredientes);
+                      return resumen.pendientesRevision > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                          <AlertTriangle size={12} aria-hidden="true" />
+                          {resumen.pendientesRevision} sin coincidencia
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-marca-100 px-2.5 py-1 text-[10px] font-bold text-marca-800">
+                          <CheckCircle2 size={12} aria-hidden="true" />
+                          Todo en BD
+                        </span>
+                      );
+                    })()}
+                  </div>
+
+                  <ul className="space-y-2">
+                    {ingredientes.map((ingrediente) => {
+                      const vals = calcularValoresIngrediente(ingrediente);
+                      const sinCoincidencia =
+                        ingrediente.estadoMatch !== 'coincidencia';
+
+                      return (
+                        <li
+                          key={ingrediente.id}
+                          className={`rounded-2xl border bg-white p-3 ${
+                            sinCoincidencia
+                              ? 'border-amber-200 ring-1 ring-amber-100'
+                              : 'border-slate-200/80'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-semibold text-slate-900">
+                                {ingrediente.nombre}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                    sinCoincidencia
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {ingrediente.fuente}
+                                </span>
+                                {!sinCoincidencia &&
+                                ingrediente.nombreCatalogo &&
+                                ingrediente.nombreCatalogo !== ingrediente.nombre ? (
+                                  <span className="truncate text-[10px] text-slate-400">
+                                    → {ingrediente.nombreCatalogo}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => eliminarIngrediente(ingrediente.id)}
+                              aria-label={`Eliminar ${ingrediente.nombre}`}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-600 transition hover:bg-rose-50"
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                              <span className="sr-only">
+                                Gramos de {ingrediente.nombre}
+                              </span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="1"
+                                value={ingrediente.gramos}
+                                onChange={(evento) =>
+                                  cambiarGramosIngrediente(
+                                    ingrediente.id,
+                                    evento.target.value
+                                  )
+                                }
+                                className="min-h-11 w-20 rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 focus:border-marca-500 focus:outline-none focus:ring-2 focus:ring-marca-200"
+                              />
+                              <span className="font-medium text-slate-500">g</span>
+                            </label>
+
+                            {sinCoincidencia ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setContextoBD({
+                                    modo: 'reemplazar_ingrediente',
+                                    ingredienteId: ingrediente.id,
+                                    consulta: ingrediente.nombre,
+                                  })
+                                }
+                                className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-amber-100 px-3 text-xs font-semibold text-amber-900 transition hover:bg-amber-200"
+                              >
+                                <Database size={14} aria-hidden="true" />
+                                Buscar en BD
+                              </button>
+                            ) : (
+                              <span className="text-right text-[11px] text-slate-500">
+                                <strong className="font-semibold text-slate-800">
+                                  {vals.calorias} kcal
+                                </strong>{' '}
+                                · P {vals.proteinas} · C {vals.carbohidratos} · G{' '}
+                                {vals.grasas}
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setContextoBD({ modo: 'agregar_ingrediente' })
+                    }
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    Añadir ingrediente desde BD
+                  </button>
+                </section>
+              ) : null}
+
               <div>
                 <label htmlFor="comida-nombre" className="etiqueta-campo">
                   Nombre de la comida
@@ -320,6 +701,35 @@ function MealEditorModal({
                   className="campo-base"
                   autoComplete="off"
                 />
+              </div>
+
+              <div>
+                <p className="etiqueta-campo">Toma</p>
+                <div
+                  role="group"
+                  aria-label="Seleccionar toma del día"
+                  className="grid grid-cols-4 gap-1.5"
+                >
+                  {TOMAS_COMIDA.map((tomaOpcion) => {
+                    const activa = formulario.toma === tomaOpcion;
+
+                    return (
+                      <button
+                        key={tomaOpcion}
+                        type="button"
+                        onClick={() => actualizarCampo('toma', tomaOpcion)}
+                        aria-pressed={activa}
+                        className={`min-h-11 rounded-xl border px-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+                          activa
+                            ? 'border-marca-600 bg-marca-600 text-white'
+                            : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {tomaOpcion}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
@@ -438,6 +848,28 @@ function MealEditorModal({
                   className="campo-base min-h-24 resize-none py-3"
                 />
               </div>
+
+              {onGuardarFavorito ? (
+                <button
+                  type="button"
+                  onClick={agregarAFavoritos}
+                  aria-pressed={guardadoEnFavoritos}
+                  className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    guardadoEnFavoritos
+                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                      : 'border-amber-200 bg-white text-amber-700 hover:bg-amber-50'
+                  }`}
+                >
+                  <Star
+                    size={18}
+                    className={guardadoEnFavoritos ? 'fill-amber-500 text-amber-500' : ''}
+                    aria-hidden="true"
+                  />
+                  {guardadoEnFavoritos
+                    ? 'Plato añadido a favoritos'
+                    : 'Añadir plato a favoritos'}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -452,6 +884,23 @@ function MealEditorModal({
           </footer>
         </form>
       </div>
+
+      <FoodDatabaseModal
+        abierto={Boolean(contextoBD)}
+        tieneComidaActual={aNumero(formulario.calorias) > 0}
+        consultaInicial={contextoBD?.consulta || ''}
+        modoSeleccionDirecta={
+          contextoBD?.modo === 'agregar_ingrediente' ||
+          contextoBD?.modo === 'reemplazar_ingrediente'
+        }
+        textoAccionDirecta={
+          contextoBD?.modo === 'reemplazar_ingrediente'
+            ? 'Asignar alimento'
+            : 'Añadir ingrediente'
+        }
+        onCerrar={() => setContextoBD(null)}
+        onSeleccionar={seleccionarDesdeBaseDatos}
+      />
     </div>
   );
 }

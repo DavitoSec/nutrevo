@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Esquema visual para obtener una clave de API en Google AI Studio">
+  <rect width="640" height="360" rx="20" fill="#f8fafc" />
+  <rect x="20" y="20" width="600" height="44" rx="12" fill="#0f172a" />
+  <circle cx="44" cy="42" r="6" fill="#ef4444" />
+  <circle cx="64" cy="42" r="6" fill="#f59e0b" />
+  <circle cx="84" cy="42" r="6" fill="#10b981" />
+  <rect x="115" y="30" width="380" height="24" rx="8" fill="#1e293b" />
+  <text x="130" y="46" font-family="system-ui, sans-serif" font-size="12" fill="#cbd5e1">https://aistudio.google.com/apikey</text>
+
+  <rect x="20" y="80" width="175" height="260" rx="14" fill="#ffffff" stroke="#e2e8f0" />
+  <text x="36" y="108" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#0f172a">Google AI Studio</text>
+  <rect x="34" y="126" width="147" height="34" rx="10" fill="#ecfdf5" stroke="#6ee7b7" />
+  <text x="46" y="147" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#047857">1. Get API key</text>
+  <rect x="34" y="172" width="147" height="30" rx="8" fill="#f1f5f9" />
+  <text x="46" y="191" font-family="system-ui, sans-serif" font-size="11" fill="#64748b">Studio / Prompts</text>
+  <rect x="34" y="212" width="147" height="30" rx="8" fill="#f1f5f9" />
+  <text x="46" y="231" font-family="system-ui, sans-serif" font-size="11" fill="#64748b">Documentación</text>
+
+  <rect x="210" y="80" width="410" height="260" rx="14" fill="#ffffff" stroke="#e2e8f0" />
+  <text x="232" y="112" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#0f172a">Claves de API de Gemini</text>
+  <rect x="442" y="92" width="158" height="34" rx="10" fill="#059669" />
+  <text x="458" y="113" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#ffffff">2. + Create API key</text>
+
+  <rect x="232" y="142" width="368" height="72" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3" />
+  <text x="248" y="168" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#334155">3. Copia tu nueva clave:</text>
+  <rect x="248" y="178" width="248" height="24" rx="6" fill="#ffffff" stroke="#cbd5e1" />
+  <text x="258" y="194" font-family="monospace" font-size="11" fill="#0f172a">AIzaSy••••••••••••••••••••</text>
+  <rect x="506" y="178" width="78" height="24" rx="6" fill="#0f172a" />
+  <text x="526" y="194" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#ffffff">Copiar</text>
+
+  <rect x="232" y="230" width="368" height="90" rx="12" fill="#ecfdf5" stroke="#a7f3d0" />
+  <text x="248" y="254" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#065f46">4. Pégala en NutriScan → Perfil → IA</text>
+  <text x="248" y="275" font-family="system-ui, sans-serif" font-size="11" fill="#047857">• Opción: Gemini (recomendada)</text>
+  <text x="248" y="294" font-family="system-ui, sans-serif" font-size="11" fill="#047857">• Modelo: gemini-3.8-flash · Pulsa Guardar IA</text>
+</svg>

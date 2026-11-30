@@ -9,6 +9,7 @@ import {
   EyeOff,
   Flame,
   Footprints,
+  HelpCircle,
   KeyRound,
   Loader2,
   MapPin,
@@ -23,6 +24,7 @@ import {
   Upload,
   UserRound,
 } from 'lucide-react';
+import ApiKeyHelpModal from './ApiKeyHelpModal';
 import {
   OBJETIVOS,
   SEXOS,
@@ -38,15 +40,24 @@ import {
 } from '../utils/nutritionCalc';
 import { normalizarPerfil } from '../utils/profileUtils';
 import {
-  ETIQUETAS_PROVEEDOR,
+  COMPANIAS_OTRA,
+  MODELOS_GEMINI,
   MODELOS_PREDETERMINADOS,
+  MODELO_GRATIS_PRINCIPAL,
   PROVEEDORES_IA,
   eliminarApiKey,
   guardarApiKey,
   guardarConfiguracionIA,
   obtenerConfiguracionIA,
 } from '../services/aiVisionService';
-import { descargarRespaldo, importarRespaldo } from '../hooks/useLocalStorage';
+import {
+  TOPE_ESTRICTO_IMAGEN_BYTES,
+  UMBRAL_AVISO_IMAGEN_BYTES,
+  analizarRespaldoAntesDeImportar,
+  descargarRespaldo,
+  formatearTamanioAlmacenamiento,
+  importarRespaldo,
+} from '../hooks/useLocalStorage';
 
 const NUMERO_ES = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
 const DECIMAL_ES = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
@@ -129,15 +140,20 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
   const [formulario, setFormulario] = useState(() => perfilAFormulario(perfil));
   const [errores, setErrores] = useState({});
   const [mensajePerfil, setMensajePerfil] = useState('');
+  const [errorGuardadoPerfil, setErrorGuardadoPerfil] = useState('');
 
   const [configIA, setConfigIA] = useState(() => obtenerConfiguracionIA());
   const [proveedor, setProveedor] = useState(configIA.proveedor);
+  const [compania, setCompania] = useState(configIA.compania || 'gpt');
   const [modelo, setModelo] = useState(configIA.modelo);
   const [apiKey, setApiKey] = useState('');
   const [mostrarClave, setMostrarClave] = useState(false);
   const [mensajeIA, setMensajeIA] = useState(null);
+  const [ayudaIA, setAyudaIA] = useState(null);
 
   const [archivoRespaldo, setArchivoRespaldo] = useState(null);
+  const [analisisRespaldo, setAnalisisRespaldo] = useState(null);
+  const [omitirImagenesPesadas, setOmitirImagenesPesadas] = useState(false);
   const [mensajeRespaldo, setMensajeRespaldo] = useState(null);
   const [importando, setImportando] = useState(false);
   const archivoRespaldoRef = useRef(null);
@@ -234,6 +250,7 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
   const actualizarCampo = (campo, valor) => {
     setFormulario((anterior) => ({ ...anterior, [campo]: valor }));
     setMensajePerfil('');
+    setErrorGuardadoPerfil('');
 
     setErrores((anteriores) => {
       if (!anteriores[campo]) return anteriores;
@@ -387,6 +404,7 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
     const erroresValidacion = validarFormulario();
     if (Object.keys(erroresValidacion).length > 0) {
       setMensajePerfil('');
+      setErrorGuardadoPerfil('');
       return;
     }
 
@@ -403,7 +421,17 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
       ritmoSemanalKg: ritmoSemanal,
     });
 
-    onGuardarPerfil?.(perfilFinal);
+    const resultado = onGuardarPerfil?.(perfilFinal);
+
+    if (resultado && resultado.ok === false) {
+      setMensajePerfil('');
+      setErrorGuardadoPerfil(
+        resultado.error || 'No se pudo guardar el perfil en el almacenamiento local.'
+      );
+      return;
+    }
+
+    setErrorGuardadoPerfil('');
     setMensajePerfil('Perfil guardado. Tus metas diarias ya están actualizadas.');
   };
 
@@ -425,7 +453,7 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
       return;
     }
 
-    const resultado = guardarConfiguracionIA({ proveedor, modelo });
+    const resultado = guardarConfiguracionIA({ proveedor, compania, modelo });
     if (!resultado.ok) {
       setMensajeIA({ tipo: 'error', texto: resultado.error });
       return;
@@ -434,6 +462,7 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
     const nuevaConfiguracion = obtenerConfiguracionIA();
     setConfigIA(nuevaConfiguracion);
     setProveedor(nuevaConfiguracion.proveedor);
+    setCompania(nuevaConfiguracion.compania || 'gpt');
     setModelo(nuevaConfiguracion.modelo);
     setApiKey('');
     setMostrarClave(false);
@@ -457,7 +486,19 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
 
   const cambiarProveedor = (nuevoProveedor) => {
     setProveedor(nuevoProveedor);
-    setModelo(MODELOS_PREDETERMINADOS[nuevoProveedor]);
+    if (nuevoProveedor === PROVEEDORES_IA.OTRA) {
+      const info = COMPANIAS_OTRA[compania] || COMPANIAS_OTRA.gpt;
+      setModelo(info.modelos[0]);
+    } else {
+      setModelo(MODELOS_PREDETERMINADOS[nuevoProveedor]);
+    }
+    setMensajeIA(null);
+  };
+
+  const cambiarCompania = (nuevaCompania) => {
+    setCompania(nuevaCompania);
+    const info = COMPANIAS_OTRA[nuevaCompania] || COMPANIAS_OTRA.gpt;
+    setModelo(info.modelos[0]);
     setMensajeIA(null);
   };
 
@@ -471,14 +512,27 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
     );
   };
 
-  const seleccionarArchivoRespaldo = (evento) => {
+  const seleccionarArchivoRespaldo = async (evento) => {
     const archivo = evento.target.files?.[0];
     evento.target.value = '';
 
     if (!archivo) return;
 
-    setArchivoRespaldo(archivo);
     setMensajeRespaldo(null);
+    setAnalisisRespaldo(null);
+
+    const analisis = await analizarRespaldoAntesDeImportar(archivo);
+
+    if (!analisis.ok) {
+      setArchivoRespaldo(null);
+      setOmitirImagenesPesadas(false);
+      setMensajeRespaldo({ tipo: 'error', texto: analisis.error });
+      return;
+    }
+
+    setArchivoRespaldo(archivo);
+    setAnalisisRespaldo(analisis);
+    setOmitirImagenesPesadas(Boolean(analisis.imagenes?.superaTopeEstricto));
   };
 
   const importarArchivoRespaldo = async (reemplazar) => {
@@ -487,7 +541,10 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
     setImportando(true);
     setMensajeRespaldo(null);
 
-    const resultado = await importarRespaldo(archivoRespaldo, { reemplazar });
+    const resultado = await importarRespaldo(archivoRespaldo, {
+      reemplazar,
+      omitirImagenesPesadas,
+    });
 
     setImportando(false);
 
@@ -503,12 +560,15 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
       }`,
     });
     setArchivoRespaldo(null);
+    setAnalisisRespaldo(null);
+    setOmitirImagenesPesadas(false);
 
     // El respaldo puede incluir el proveedor y el modelo de IA: se refrescan
     // para que esta pantalla muestre la configuración importada.
     const configuracionImportada = obtenerConfiguracionIA();
     setConfigIA(configuracionImportada);
     setProveedor(configuracionImportada.proveedor);
+    setCompania(configuracionImportada.compania || 'gpt');
     setModelo(configuracionImportada.modelo);
     setApiKey('');
     setMostrarClave(false);
@@ -1074,6 +1134,16 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
           </div>
         ) : null}
 
+        {errorGuardadoPerfil ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl bg-rose-50 px-3 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-200"
+          >
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{errorGuardadoPerfil}</span>
+          </div>
+        ) : null}
+
         {mensajePerfil ? (
           <div
             role="status"
@@ -1099,57 +1169,174 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
               Inteligencia artificial
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-slate-500">
-              Conecta OpenAI o Gemini para analizar las fotos de tus comidas.
+              Elige el proveedor para identificar los ingredientes de tus fotos.
             </p>
           </div>
         </div>
 
         <div className="mt-4">
-          <p className="etiqueta-campo">Proveedor</p>
-          <div className="grid grid-cols-2 gap-2">
-            {[PROVEEDORES_IA.OPENAI, PROVEEDORES_IA.GEMINI].map((id) => {
-              const activo = proveedor === id;
+          <p className="etiqueta-campo">Opción de IA</p>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              {
+                id: PROVEEDORES_IA.GEMINI,
+                etiqueta: 'Gemini',
+                subetiqueta: 'Recomendada',
+              },
+              {
+                id: PROVEEDORES_IA.GRATIS,
+                etiqueta: 'Gratis',
+                subetiqueta: 'DeepSeek V4.1',
+              },
+              {
+                id: PROVEEDORES_IA.OTRA,
+                etiqueta: 'Otra',
+                subetiqueta: 'GPT, Claude…',
+              },
+            ].map((opcion) => {
+              const activo = proveedor === opcion.id;
 
               return (
                 <button
-                  key={id}
+                  key={opcion.id}
                   type="button"
-                  onClick={() => cambiarProveedor(id)}
+                  onClick={() => cambiarProveedor(opcion.id)}
                   aria-pressed={activo}
-                  className={`min-h-11 rounded-2xl border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+                  className={`flex min-h-14 flex-col items-center justify-center rounded-2xl border px-1.5 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
                     activo
-                      ? 'border-violet-600 bg-violet-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                      ? 'border-violet-600 bg-violet-600 text-white shadow-sm'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  {ETIQUETAS_PROVEEDOR[id]}
+                  <span className="text-xs font-bold leading-4">
+                    {opcion.etiqueta}
+                  </span>
+                  <span
+                    className={`mt-0.5 text-[10px] leading-3 ${
+                      activo ? 'text-violet-100' : 'text-slate-400'
+                    }`}
+                  >
+                    {opcion.subetiqueta}
+                  </span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="mt-4">
-          <label htmlFor="ia-modelo" className="etiqueta-campo">
-            Modelo
-          </label>
-          <input
-            id="ia-modelo"
-            type="text"
-            value={modelo}
-            onChange={(evento) => {
-              setModelo(evento.target.value);
-              setMensajeIA(null);
-            }}
-            placeholder={MODELOS_PREDETERMINADOS[proveedor]}
-            autoComplete="off"
-            spellCheck={false}
-            className="campo-base"
-          />
-          <p className="mt-1 text-[11px] text-slate-400">
-            Predeterminado: {MODELOS_PREDETERMINADOS[proveedor]}
-          </p>
-        </div>
+        {proveedor === PROVEEDORES_IA.GEMINI ? (
+          <div className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="ia-modelo-gemini" className="etiqueta-campo">
+                Modelo de Gemini
+              </label>
+              <select
+                id="ia-modelo-gemini"
+                value={modelo}
+                onChange={(evento) => {
+                  setModelo(evento.target.value);
+                  setMensajeIA(null);
+                }}
+                className="campo-base bg-white"
+              >
+                {MODELOS_GEMINI.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setAyudaIA('gemini')}
+              title="Cómo conseguir una API key válida"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-violet-50/70 px-3 text-xs font-semibold text-violet-800 transition hover:bg-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+            >
+              <HelpCircle size={16} aria-hidden="true" />
+              Cómo conseguir una API key válida
+            </button>
+          </div>
+        ) : proveedor === PROVEEDORES_IA.GRATIS ? (
+          <div className="mt-4 space-y-3">
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3.5 text-xs leading-5 text-indigo-950">
+              <p className="font-bold">
+                Modelo gratuito: {MODELO_GRATIS_PRINCIPAL.etiqueta}
+              </p>
+              <p className="mt-1 text-indigo-900">
+                Se conecta mediante {MODELO_GRATIS_PRINCIPAL.servicio} (
+                <code className="rounded bg-white/80 px-1 py-0.5 text-[11px]">
+                  {MODELO_GRATIS_PRINCIPAL.id}
+                </code>
+                ). Necesitas una clave gratuita de OpenRouter (sin tarjeta). Si el
+                modelo gratuito no admite imagen en un momento dado, podrás usar
+                Gemini o entrada manual.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setAyudaIA('gratis')}
+              title="Cómo conseguir una API key válida"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <HelpCircle size={16} aria-hidden="true" />
+              Cómo conseguir una API key válida
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="ia-compania" className="etiqueta-campo">
+                Compañía
+              </label>
+              <select
+                id="ia-compania"
+                value={compania}
+                onChange={(evento) => cambiarCompania(evento.target.value)}
+                className="campo-base bg-white"
+              >
+                {Object.values(COMPANIAS_OTRA).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="ia-modelo-otra" className="etiqueta-campo">
+                Modelo
+              </label>
+              <select
+                id="ia-modelo-otra"
+                value={
+                  (COMPANIAS_OTRA[compania]?.modelos || []).includes(modelo)
+                    ? modelo
+                    : '__personalizado__'
+                }
+                onChange={(evento) => {
+                  const valor = evento.target.value;
+                  if (valor === '__personalizado__') return;
+                  setModelo(valor);
+                  setMensajeIA(null);
+                }}
+                className="campo-base bg-white"
+              >
+                {(COMPANIAS_OTRA[compania]?.modelos || []).map((idModelo) => (
+                  <option key={idModelo} value={idModelo}>
+                    {idModelo}
+                  </option>
+                ))}
+                {!(COMPANIAS_OTRA[compania]?.modelos || []).includes(modelo) ? (
+                  <option value="__personalizado__">
+                    Personalizado ({modelo})
+                  </option>
+                ) : null}
+              </select>
+            </div>
+          </div>
+        )}
 
         <div className="mt-4">
           <label htmlFor="ia-clave" className="etiqueta-campo">
@@ -1304,7 +1491,7 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
           onChange={seleccionarArchivoRespaldo}
         />
 
-        {archivoRespaldo ? (
+        {archivoRespaldo && analisisRespaldo ? (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <p className="text-sm font-semibold text-slate-900">
               Archivo seleccionado
@@ -1312,7 +1499,81 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
             <p className="mt-1 break-all text-xs text-slate-500">
               {archivoRespaldo.name}
             </p>
-            <p className="mt-2 text-xs leading-5 text-slate-600">
+
+            <p className="mt-2 rounded-xl bg-white px-3 py-2 text-[11px] text-slate-600 ring-1 ring-inset ring-slate-200/80">
+              Comidas: <strong>{analisisRespaldo.resumen.totalComidas}</strong> ·
+              Favoritos: <strong>{analisisRespaldo.resumen.totalFavoritos}</strong> ·
+              Pesajes: <strong>{analisisRespaldo.resumen.totalPesos}</strong> ·
+              Perfil:{' '}
+              <strong>
+                {analisisRespaldo.resumen.tienePerfil ? 'Sí' : 'No'}
+              </strong>
+            </p>
+
+            {analisisRespaldo.imagenes.superaTopeEstricto ||
+            analisisRespaldo.imagenes.superaUmbralAviso ? (
+              <div
+                role="alert"
+                className={`mt-3 rounded-2xl p-3 text-xs leading-5 ring-1 ring-inset ${
+                  analisisRespaldo.imagenes.superaTopeEstricto
+                    ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                    : 'bg-amber-50 text-amber-900 ring-amber-200'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">
+                      {analisisRespaldo.imagenes.superaTopeEstricto
+                        ? 'Imágenes demasiado grandes detectadas'
+                        : 'Respaldo con imágenes pesadas'}
+                    </p>
+                    <p className="mt-1">
+                      Impacto estimado:{' '}
+                      <strong>
+                        {formatearTamanioAlmacenamiento(
+                          analisisRespaldo.imagenes.impactoEstimadoBytes
+                        )}
+                      </strong>
+                      {analisisRespaldo.imagenes.maxImagenBytes > 0
+                        ? ` (imagen máx.: ${formatearTamanioAlmacenamiento(
+                            analisisRespaldo.imagenes.maxImagenBytes
+                          )}, ${analisisRespaldo.imagenes.imagenesConAviso} ≥ ${formatearTamanioAlmacenamiento(
+                            UMBRAL_AVISO_IMAGEN_BYTES
+                          )})`
+                        : ''}
+                      .
+                      {analisisRespaldo.imagenes.superaTopeEstricto
+                        ? ` Supera el límite de seguridad (${formatearTamanioAlmacenamiento(
+                            TOPE_ESTRICTO_IMAGEN_BYTES
+                          )} por foto). Debes omitir las imágenes pesadas para no saturar localStorage.`
+                        : ' Puedes conservarlas o omitir las fotos pesadas para ahorrar espacio.'}
+                    </p>
+
+                    <label className="mt-2.5 flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white/80 px-3 py-2 text-xs font-semibold text-slate-800 ring-1 ring-inset ring-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={omitirImagenesPesadas}
+                        disabled={analisisRespaldo.imagenes.superaTopeEstricto}
+                        onChange={(evento) =>
+                          setOmitirImagenesPesadas(evento.target.checked)
+                        }
+                        className="h-4 w-4 accent-marca-600"
+                      />
+                      <span>
+                        Omitir imágenes pesadas (≥{' '}
+                        {formatearTamanioAlmacenamiento(
+                          UMBRAL_AVISO_IMAGEN_BYTES
+                        )}
+                        )
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            <p className="mt-3 text-xs leading-5 text-slate-600">
               ¿Quieres conservar los datos actuales o reemplazarlos por los del
               respaldo?
             </p>
@@ -1348,6 +1609,8 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
               type="button"
               onClick={() => {
                 setArchivoRespaldo(null);
+                setAnalisisRespaldo(null);
+                setOmitirImagenesPesadas(false);
                 setMensajeRespaldo(null);
               }}
               disabled={importando}
@@ -1386,6 +1649,12 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
         NutriScan guarda todo en tu navegador. Exporta una copia antes de limpiar
         los datos del sitio o cambiar de dispositivo.
       </p>
+
+      <ApiKeyHelpModal
+        abierto={Boolean(ayudaIA)}
+        enfoque={ayudaIA || 'gemini'}
+        onCerrar={() => setAyudaIA(null)}
+      />
     </div>
   );
 }
