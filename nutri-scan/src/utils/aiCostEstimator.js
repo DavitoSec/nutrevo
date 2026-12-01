@@ -34,6 +34,36 @@ export const TARIFAS_MODELOS_IA = Object.freeze({
     esGratis: true,
     esOrientativo: false,
   }),
+  'google/gemma-4-26b-a4b-it:free': Object.freeze({
+    entradaUsdPorMillon: 0,
+    salidaUsdPorMillon: 0,
+    esGratis: true,
+    esOrientativo: false,
+  }),
+  'google/gemma-4-31b-it:free': Object.freeze({
+    entradaUsdPorMillon: 0,
+    salidaUsdPorMillon: 0,
+    esGratis: true,
+    esOrientativo: false,
+  }),
+  'nvidia/nemotron-3.5-super-vl:free': Object.freeze({
+    entradaUsdPorMillon: 0,
+    salidaUsdPorMillon: 0,
+    esGratis: true,
+    esOrientativo: false,
+  }),
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': Object.freeze({
+    entradaUsdPorMillon: 0,
+    salidaUsdPorMillon: 0,
+    esGratis: true,
+    esOrientativo: false,
+  }),
+  'particle-ai/particle-1:free': Object.freeze({
+    entradaUsdPorMillon: 0,
+    salidaUsdPorMillon: 0,
+    esGratis: true,
+    esOrientativo: false,
+  }),
   'deepseek/deepseek-v4.1-flash:free': Object.freeze({
     entradaUsdPorMillon: 0,
     salidaUsdPorMillon: 0,
@@ -45,6 +75,12 @@ export const TARIFAS_MODELOS_IA = Object.freeze({
   'gemini-3.8-flash': Object.freeze({
     entradaUsdPorMillon: 0.15,
     salidaUsdPorMillon: 0.6,
+    esGratis: false,
+    esOrientativo: true,
+  }),
+  'gemini-3.5-flash-lite': Object.freeze({
+    entradaUsdPorMillon: 0.1,
+    salidaUsdPorMillon: 0.4,
     esGratis: false,
     esOrientativo: true,
   }),

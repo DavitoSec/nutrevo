@@ -27,7 +27,12 @@ import {
   crearMiniaturaDataUrl,
   formatearTamanio,
 } from '../utils/imageCompressor';
-import { analizarComida, obtenerConfiguracionIA } from '../services/aiVisionService';
+import {
+  PROVEEDORES_IA,
+  analizarComida,
+  obtenerConfiguracionIA,
+  precargarModelosGratisVision,
+} from '../services/aiVisionService';
 import { etiquetaFecha } from '../utils/dateUtils';
 import {
   TOMAS_COMIDA,
@@ -53,6 +58,7 @@ function MealScanner({
   const [miniatura, setMiniatura] = useState(null);
   const [nota, setNota] = useState('');
   const [estado, setEstado] = useState('inicial');
+  const [mensajeProgreso, setMensajeProgreso] = useState('');
   const [error, setError] = useState('');
   const [editor, setEditor] = useState(null);
   const [favoritosAbiertos, setFavoritosAbiertos] = useState(false);
@@ -69,25 +75,50 @@ function MealScanner({
   const camaraRef = useRef(null);
   const galeriaRef = useRef(null);
   const solicitudRef = useRef(0);
+  const analisisAbortRef = useRef(null);
 
   const comprimiendo = estado === 'comprimiendo';
   const analizando = estado === 'analizando';
   const ocupado = comprimiendo || analizando;
 
   useEffect(() => {
-    const actualizarConfiguracion = () => setConfigIA(obtenerConfiguracionIA());
+    const actualizarConfiguracion = () => {
+      const cfg = obtenerConfiguracionIA();
+      setConfigIA(cfg);
+      if (cfg.proveedor === PROVEEDORES_IA.GRATIS) {
+        precargarModelosGratisVision();
+      }
+    };
 
     actualizarConfiguracion();
     window.addEventListener('focus', actualizarConfiguracion);
 
-    return () => window.removeEventListener('focus', actualizarConfiguracion);
+    return () => {
+      window.removeEventListener('focus', actualizarConfiguracion);
+    };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      analisisAbortRef.current?.abort();
+    };
+  }, []);
+
+  const cancelarAnalisis = () => {
+    analisisAbortRef.current?.abort();
+    analisisAbortRef.current = null;
+    setMensajeProgreso('');
+    setEstado(comprimida ? 'lista' : 'inicial');
+  };
 
   const reiniciar = () => {
     solicitudRef.current += 1;
+    analisisAbortRef.current?.abort();
+    analisisAbortRef.current = null;
     setComprimida(null);
     setMiniatura(null);
     setNota('');
+    setMensajeProgreso('');
     setError('');
     setEstado('inicial');
   };
@@ -148,7 +179,10 @@ function MealScanner({
       return;
     }
 
+    const controlador = new AbortController();
+    analisisAbortRef.current = controlador;
     setEstado('analizando');
+    setMensajeProgreso('La IA está estimando ingredientes y raciones.');
     setError('');
 
     const resultado = await analizarComida({
@@ -157,11 +191,23 @@ function MealScanner({
       proveedor: configuracion.proveedor,
       compania: configuracion.compania,
       modelo: configuracion.modelo,
+      senal: controlador.signal,
+      onProgreso: (mensaje) => {
+        if (analisisAbortRef.current === controlador) {
+          setMensajeProgreso(mensaje);
+        }
+      },
     });
 
+    if (analisisAbortRef.current !== controlador) return;
+    analisisAbortRef.current = null;
+    setMensajeProgreso('');
     setEstado('lista');
 
     if (!resultado.ok) {
+      if (resultado.codigo === 'CANCELADO') {
+        return;
+      }
       setError(
         resultado.error ||
           'No se pudo analizar la imagen. Puedes introducir los datos manualmente.'
@@ -552,14 +598,21 @@ function MealScanner({
             />
 
             {analizando ? (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900/65 px-6 text-center text-white backdrop-blur-sm">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900/70 px-6 text-center text-white backdrop-blur-sm">
                 <Loader2 size={30} className="animate-spin" aria-hidden="true" />
                 <div>
                   <p className="text-sm font-semibold">Analizando tu plato…</p>
                   <p className="mt-1 text-xs text-slate-200">
-                    La IA está estimando calorías y macros.
+                    {mensajeProgreso || 'La IA está estimando calorías y macros.'}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={cancelarAnalisis}
+                  className="mt-1 inline-flex min-h-11 items-center justify-center rounded-2xl border border-white/30 bg-white/10 px-4 text-xs font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  Cancelar análisis
+                </button>
               </div>
             ) : null}
 
