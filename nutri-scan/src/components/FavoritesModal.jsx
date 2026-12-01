@@ -173,6 +173,12 @@ function FavoritesModal({
             <ul className="space-y-3">
               {favoritosFiltrados.map((favorito) => {
                 const confirmando = confirmarEliminarId === favorito.id;
+                const totalIngredientes = Array.isArray(favorito.ingredientes)
+                  ? favorito.ingredientes.length
+                  : 0;
+                const esReceta = Boolean(
+                  favorito.esReceta || totalIngredientes > 1
+                );
 
                 return (
                   <li
@@ -194,9 +200,16 @@ function FavoritesModal({
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="truncate text-sm font-semibold text-slate-900">
-                            {favorito.nombre}
-                          </h3>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-semibold text-slate-900">
+                              {favorito.nombre}
+                            </h3>
+                            {esReceta ? (
+                              <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                                Receta · {totalIngredientes} ing.
+                              </span>
+                            ) : null}
+                          </div>
                           <span className="shrink-0 text-sm font-bold text-slate-900">
                             {Math.round(Number(favorito.calorias) || 0)}{' '}
                             <span className="text-xs font-medium text-slate-400">

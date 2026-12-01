@@ -117,6 +117,10 @@ export function normalizarComida(comida = {}) {
     base.ingredientes = normalizarListaIngredientes(comida.ingredientes);
   }
 
+  if (comida.esReceta) {
+    base.esReceta = true;
+  }
+
   return base;
 }
 
@@ -259,9 +263,11 @@ export function normalizarIngrediente(ingrediente = {}, indice = 0) {
   const estadoMatch =
     ingrediente.estadoMatch === 'coincidencia' || ingrediente.alimentoId
       ? 'coincidencia'
-      : 'sin_coincidencia';
+      : ingrediente.estadoMatch === 'manual'
+        ? 'manual'
+        : 'sin_coincidencia';
 
-  return {
+  const salida = {
     id:
       typeof ingrediente.id === 'string' && ingrediente.id.trim()
         ? ingrediente.id
@@ -272,7 +278,14 @@ export function normalizarIngrediente(ingrediente = {}, indice = 0) {
         .trim()
         .slice(0, 120) || 'Ingrediente',
     nombreCatalogo: String(ingrediente.nombreCatalogo || '').trim().slice(0, 120),
-    fuente: String(ingrediente.fuente || (estadoMatch === 'coincidencia' ? 'BEDCA' : 'Sin coincidencia')).trim(),
+    fuente: String(
+      ingrediente.fuente ||
+        (estadoMatch === 'coincidencia'
+          ? 'BEDCA'
+          : estadoMatch === 'manual'
+            ? 'Manual'
+            : 'Sin coincidencia')
+    ).trim(),
     gramos,
     calorias_100g: calorias100g,
     proteinas_100g: redondearUnDecimal(proteinas100g),
@@ -281,6 +294,28 @@ export function normalizarIngrediente(ingrediente = {}, indice = 0) {
     estadoMatch,
     notas: String(ingrediente.notas || ingrediente.notes || '').trim().slice(0, 200),
   };
+
+  const caloriasDirectas = Math.max(0, aNumero(ingrediente.caloriasDirectas));
+  const proteinasDirectas = Math.max(0, aNumero(ingrediente.proteinasDirectas));
+  const carbohidratosDirectos = Math.max(
+    0,
+    aNumero(ingrediente.carbohidratosDirectos)
+  );
+  const grasasDirectas = Math.max(0, aNumero(ingrediente.grasasDirectas));
+
+  if (
+    caloriasDirectas > 0 ||
+    proteinasDirectas > 0 ||
+    carbohidratosDirectos > 0 ||
+    grasasDirectas > 0
+  ) {
+    salida.caloriasDirectas = Math.round(caloriasDirectas);
+    salida.proteinasDirectas = redondearUnDecimal(proteinasDirectas);
+    salida.carbohidratosDirectos = redondearUnDecimal(carbohidratosDirectos);
+    salida.grasasDirectas = redondearUnDecimal(grasasDirectas);
+  }
+
+  return salida;
 }
 
 /**
@@ -304,32 +339,37 @@ export function normalizarListaIngredientes(ingredientes = []) {
  * @returns {{ calorias: number, proteinas: number, carbohidratos: number, grasas: number }}
  */
 export function calcularValoresIngrediente(ingrediente = {}) {
+  const c100 = aNumero(ingrediente.calorias_100g ?? ingrediente.calorias100g);
+  const p100 = aNumero(ingrediente.proteinas_100g ?? ingrediente.proteinas100g);
+  const ch100 = aNumero(
+    ingrediente.carbohidratos_100g ?? ingrediente.carbohidratos100g
+  );
+  const g100 = aNumero(ingrediente.grasas_100g ?? ingrediente.grasas100g);
+  const tienePor100g = c100 > 0 || p100 > 0 || ch100 > 0 || g100 > 0;
+
+  if (!tienePor100g && ingrediente.caloriasDirectas !== undefined) {
+    return {
+      calorias: Math.max(0, Math.round(aNumero(ingrediente.caloriasDirectas))),
+      proteinas: Math.max(
+        0,
+        redondearUnDecimal(aNumero(ingrediente.proteinasDirectas))
+      ),
+      carbohidratos: Math.max(
+        0,
+        redondearUnDecimal(aNumero(ingrediente.carbohidratosDirectos))
+      ),
+      grasas: Math.max(0, redondearUnDecimal(aNumero(ingrediente.grasasDirectas))),
+    };
+  }
+
   const gramos = Math.max(0, aNumero(ingrediente.gramos));
   const factor = gramos / 100;
 
   return {
-    calorias: Math.max(
-      0,
-      Math.round(aNumero(ingrediente.calorias_100g ?? ingrediente.calorias100g) * factor)
-    ),
-    proteinas: Math.max(
-      0,
-      redondearUnDecimal(
-        aNumero(ingrediente.proteinas_100g ?? ingrediente.proteinas100g) * factor
-      )
-    ),
-    carbohidratos: Math.max(
-      0,
-      redondearUnDecimal(
-        aNumero(ingrediente.carbohidratos_100g ?? ingrediente.carbohidratos100g) * factor
-      )
-    ),
-    grasas: Math.max(
-      0,
-      redondearUnDecimal(
-        aNumero(ingrediente.grasas_100g ?? ingrediente.grasas100g) * factor
-      )
-    ),
+    calorias: Math.max(0, Math.round(c100 * factor)),
+    proteinas: Math.max(0, redondearUnDecimal(p100 * factor)),
+    carbohidratos: Math.max(0, redondearUnDecimal(ch100 * factor)),
+    grasas: Math.max(0, redondearUnDecimal(g100 * factor)),
   };
 }
 
@@ -362,7 +402,7 @@ export function sumarIngredientesPlato(ingredientes = []) {
     carbohidratos += vals.carbohidratos;
     grasas += vals.grasas;
 
-    if (item.estadoMatch === 'coincidencia') {
+    if (item.estadoMatch === 'coincidencia' || item.estadoMatch === 'manual') {
       coincidenciasBD += 1;
     } else {
       pendientesRevision += 1;
@@ -447,6 +487,106 @@ export function resolverIngredientesDesdeBD(ingredientesIA = []) {
   };
 }
 
+/**
+ * Propone un nombre legible en español combinando los ingredientes principales
+ * de una receta (ej. "Gnochis con atún, queso y tomate frito").
+ *
+ * @param {Array<object>} elementos
+ * @returns {string}
+ */
+export function proponerNombreReceta(elementos = []) {
+  const lista = Array.isArray(elementos) ? elementos : [];
+  const nombresLimpios = lista
+    .map((item) =>
+      String(item?.nombre || '')
+        .replace(/\s*\(\d+(?:[.,]\d+)?\s*(?:g|ml)\)\s*$/i, '')
+        .trim()
+    )
+    .filter(Boolean);
+
+  if (nombresLimpios.length === 0) return 'Receta casera';
+  if (nombresLimpios.length === 1) return nombresLimpios[0].slice(0, 160);
+
+  const primero = nombresLimpios[0];
+  const resto = nombresLimpios.slice(1, 5).map((n) => n.toLowerCase());
+
+  if (resto.length === 1) {
+    return `${primero} con ${resto[0]}`.slice(0, 160);
+  }
+
+  const ultimo = resto[resto.length - 1];
+  const intermedios = resto.slice(0, -1).join(', ');
+  return `${primero} con ${intermedios} y ${ultimo}`.slice(0, 160);
+}
+
+/**
+ * Consolida varios alimentos o sub-platos acumulados en una única receta lista
+ * para revisar, editar o guardar.
+ *
+ * @param {Array<object>} elementos
+ * @param {{ toma?: string }} opciones
+ * @returns {object}
+ */
+export function consolidarReceta(elementos = [], opciones = {}) {
+  const lista = Array.isArray(elementos) ? elementos : [];
+  const ingredientesConsolidados = [];
+  let primeraImagen = null;
+  const notasUnicas = [];
+
+  for (let i = 0; i < lista.length; i += 1) {
+    const item = lista[i];
+    if (!item || typeof item !== 'object') continue;
+
+    if (!primeraImagen && typeof item.imagen === 'string' && item.imagen.startsWith('data:image/')) {
+      primeraImagen = item.imagen;
+    }
+
+    if (item.nota && !notasUnicas.includes(item.nota)) {
+      notasUnicas.push(item.nota);
+    }
+
+    if (Array.isArray(item.ingredientes) && item.ingredientes.length > 0) {
+      for (const sub of item.ingredientes) {
+        ingredientesConsolidados.push(
+          normalizarIngrediente(sub, ingredientesConsolidados.length)
+        );
+      }
+    } else {
+      ingredientesConsolidados.push(
+        normalizarIngrediente(
+          {
+            nombre: item.nombre || 'Ingrediente',
+            fuente: 'Manual',
+            gramos: aNumero(item.gramos),
+            caloriasDirectas: aNumero(item.calorias),
+            proteinasDirectas: aNumero(item.proteinas),
+            carbohidratosDirectos: aNumero(item.carbohidratos),
+            grasasDirectas: aNumero(item.grasas),
+            estadoMatch: 'manual',
+            notas: item.nota || '',
+          },
+          ingredientesConsolidados.length
+        )
+      );
+    }
+  }
+
+  const totales = calcularTotalesComidas(lista);
+
+  return {
+    nombre: proponerNombreReceta(lista),
+    toma: normalizarToma(opciones.toma, new Date()),
+    calorias: totales.calorias,
+    proteinas: totales.proteinas,
+    carbohidratos: totales.carbohidratos,
+    grasas: totales.grasas,
+    imagen: primeraImagen,
+    nota: notasUnicas.join(' · ').slice(0, 500),
+    ingredientes: ingredientesConsolidados,
+    esReceta: true,
+  };
+}
+
 export default {
   TOMAS_COMIDA,
   obtenerTomaPorHora,
@@ -459,6 +599,8 @@ export default {
   calcularValoresIngrediente,
   sumarIngredientesPlato,
   resolverIngredientesDesdeBD,
+  proponerNombreReceta,
+  consolidarReceta,
   calcularTotalesComidas,
   calcularNutrientesPorGramos,
   ordenarComidasPorHora,

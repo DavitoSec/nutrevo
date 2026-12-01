@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Download,
+  Droplets,
   Dumbbell,
   Eye,
   EyeOff,
@@ -13,10 +14,12 @@ import {
   KeyRound,
   Loader2,
   MapPin,
+  Moon,
   Save,
   Scale,
   ShieldCheck,
   Sparkles,
+  Sun,
   Target,
   Trash2,
   TrendingDown,
@@ -39,6 +42,13 @@ import {
   pasosAKm,
 } from '../utils/nutritionCalc';
 import { normalizarPerfil } from '../utils/profileUtils';
+import {
+  HORA_DESPERTAR_DEFECTO,
+  HORA_DORMIR_DEFECTO,
+  calcularAguaRecomendada,
+  calcularHitosHidratacion,
+  formatearAguaLitros,
+} from '../utils/hydrationCalc';
 import {
   COMPANIAS_OTRA,
   MODELOS_GEMINI,
@@ -106,11 +116,17 @@ function perfilAFormulario(perfil) {
     pesoKg: String(perfil.pesoKg),
     pesoObjetivoKg: String(perfil.pesoObjetivoKg),
     alturaCm: String(perfil.alturaCm),
+    porcentajeGrasa:
+      perfil.porcentajeGrasa !== '' && perfil.porcentajeGrasa !== undefined
+        ? String(perfil.porcentajeGrasa)
+        : '',
     diasEntrenamiento: String(perfil.diasEntrenamiento),
     unidadActividad: perfil.unidadActividad,
     km: String(perfil.km),
     pasos: String(perfil.pasos),
     ritmoSemanalKg: perfil.ritmoSemanalKg,
+    horaDespertar: perfil.horaDespertar || HORA_DESPERTAR_DEFECTO,
+    horaDormir: perfil.horaDormir || HORA_DORMIR_DEFECTO,
   };
 }
 
@@ -227,6 +243,44 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
     km: aNumero(formulario.km),
     pasos: aNumero(formulario.pasos),
   });
+
+  const planHidratacion = useMemo(
+    () =>
+      calcularAguaRecomendada({
+        pesoKg: pesoActual,
+        alturaCm: altura,
+        sexo: formulario.sexo,
+        porcentajeGrasa: formulario.porcentajeGrasa,
+        diasEntrenamiento,
+        unidadActividad: formulario.unidadActividad,
+        km: aNumero(formulario.km),
+        pasos: aNumero(formulario.pasos),
+      }),
+    [
+      pesoActual,
+      altura,
+      formulario.sexo,
+      formulario.porcentajeGrasa,
+      diasEntrenamiento,
+      formulario.unidadActividad,
+      formulario.km,
+      formulario.pasos,
+    ]
+  );
+
+  const hitosHidratacion = useMemo(
+    () =>
+      calcularHitosHidratacion({
+        totalMl: planHidratacion.totalMl,
+        horaDespertar: formulario.horaDespertar,
+        horaDormir: formulario.horaDormir,
+      }),
+    [
+      planHidratacion.totalMl,
+      formulario.horaDespertar,
+      formulario.horaDormir,
+    ]
+  );
 
   const porcentajeRango = (valor) =>
     rangoRitmo.maximo > rangoRitmo.minimo
@@ -380,6 +434,23 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
       nuevosErrores.alturaCm = 'Introduce una altura entre 100 y 250 cm.';
     }
 
+    if (String(formulario.porcentajeGrasa || '').trim() !== '') {
+      const grasa = aNumero(formulario.porcentajeGrasa, -1);
+      if (grasa < 4 || grasa > 65) {
+        nuevosErrores.porcentajeGrasa =
+          'Introduce un % de grasa válido entre 4 y 65 (o déjalo vacío).';
+      }
+    }
+
+    if (
+      formulario.horaDespertar &&
+      formulario.horaDormir &&
+      formulario.horaDespertar === formulario.horaDormir
+    ) {
+      nuevosErrores.horarioSueno =
+        'La hora de despertar y la de dormir deben ser distintas.';
+    }
+
     if (diasEntrenamiento < 0 || diasEntrenamiento > 7) {
       nuevosErrores.diasEntrenamiento = 'Elige entre 0 y 7 días de fuerza.';
     }
@@ -414,11 +485,18 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
       pesoKg: pesoActual,
       pesoObjetivoKg: pesoObjetivo,
       alturaCm: altura,
+      porcentajeGrasa:
+        String(formulario.porcentajeGrasa || '').trim() === ''
+          ? ''
+          : aNumero(formulario.porcentajeGrasa),
       diasEntrenamiento,
       unidadActividad: formulario.unidadActividad,
       km: aNumero(formulario.km),
       pasos: aNumero(formulario.pasos),
       ritmoSemanalKg: ritmoSemanal,
+      horaDespertar: formulario.horaDespertar,
+      horaDormir: formulario.horaDormir,
+      notificacionesHidratacion: Boolean(perfil.notificacionesHidratacion),
     });
 
     const resultado = onGuardarPerfil?.(perfilFinal);
@@ -725,6 +803,27 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
                 />
                 <ErrorCampo mensaje={errores.pesoObjetivoKg} />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="perfil-grasa" className="etiqueta-campo">
+                % de grasa corporal (opcional)
+              </label>
+              <input
+                id="perfil-grasa"
+                type="number"
+                inputMode="decimal"
+                min="4"
+                max="65"
+                step="0.5"
+                value={formulario.porcentajeGrasa}
+                onChange={(evento) =>
+                  actualizarCampo('porcentajeGrasa', evento.target.value)
+                }
+                placeholder="Ej. 18 (ajusta el cálculo de hidratación)"
+                className="campo-base"
+              />
+              <ErrorCampo mensaje={errores.porcentajeGrasa} />
             </div>
 
             <p className="rounded-2xl bg-slate-50 px-3 py-2.5 text-[11px] leading-4 text-slate-500">
@@ -1123,6 +1222,104 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
               </div>
             ))}
           </dl>
+        </section>
+
+        <section className="tarjeta">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+              <Droplets size={20} aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                  Hidratación y descanso
+                </h2>
+                <span className="shrink-0 rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800 ring-1 ring-inset ring-sky-200">
+                  {formatearAguaLitros(planHidratacion.totalMl)}/día
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                Base {formatearAguaLitros(planHidratacion.baseMl)} + Fuerza{' '}
+                {formatearAguaLitros(planHidratacion.fuerzaMl)} + Cardio{' '}
+                {formatearAguaLitros(planHidratacion.cardioMl)}.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="perfil-despertar"
+                className="etiqueta-campo flex items-center gap-1"
+              >
+                <Sun size={14} className="text-amber-500" aria-hidden="true" />
+                Hora de despertar
+              </label>
+              <input
+                id="perfil-despertar"
+                type="time"
+                value={formulario.horaDespertar}
+                onChange={(evento) => {
+                  actualizarCampo('horaDespertar', evento.target.value);
+                  setErrores((ant) => {
+                    if (!ant.horarioSueno) return ant;
+                    const copia = { ...ant };
+                    delete copia.horarioSueno;
+                    return copia;
+                  });
+                }}
+                className="campo-base"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="perfil-dormir"
+                className="etiqueta-campo flex items-center gap-1"
+              >
+                <Moon size={14} className="text-indigo-500" aria-hidden="true" />
+                Hora de dormir
+              </label>
+              <input
+                id="perfil-dormir"
+                type="time"
+                value={formulario.horaDormir}
+                onChange={(evento) => {
+                  actualizarCampo('horaDormir', evento.target.value);
+                  setErrores((ant) => {
+                    if (!ant.horarioSueno) return ant;
+                    const copia = { ...ant };
+                    delete copia.horarioSueno;
+                    return copia;
+                  });
+                }}
+                className="campo-base"
+              />
+            </div>
+          </div>
+          <ErrorCampo mensaje={errores.horarioSueno} />
+
+          <div className="mt-3 rounded-2xl bg-slate-50 p-3 text-xs text-slate-600">
+            <p className="font-semibold text-slate-800">
+              Ventana despierto: {hitosHidratacion.duracionFormateada}
+            </p>
+            <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
+              {hitosHidratacion.hitos.map((hito) => (
+                <div
+                  key={hito.id}
+                  className="rounded-xl bg-white px-1.5 py-2 ring-1 ring-inset ring-slate-200"
+                >
+                  <p className="text-[10px] font-bold text-sky-700">{hito.id}</p>
+                  <p className="text-[11px] font-semibold text-slate-900">
+                    {hito.hora}
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    {formatearAguaLitros(hito.metaAcumuladaMl)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
         {Object.keys(errores).length > 0 ? (
           <div

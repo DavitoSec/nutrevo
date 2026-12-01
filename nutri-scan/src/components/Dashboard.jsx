@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import MealEditorModal from './MealEditorModal';
 import FavoritesModal from './FavoritesModal';
+import HydrationTracker from './HydrationTracker';
 import {
   TOMAS_COMIDA,
   calcularTotalesComidas,
@@ -96,6 +97,16 @@ function BarraMacro({ etiqueta, consumido, meta, tipo }) {
 
 function Dashboard({
   plan,
+  perfil,
+  hidratacionMeta,
+  diaHidratacion,
+  estadoHitos,
+  alertaHitoHidratacion,
+  onDescartarAlertaHidratacion,
+  onSumarAgua,
+  onDeshacerAgua,
+  onCorregirTotalAgua,
+  onGuardarHorarioSueno,
   comidas = [],
   favoritos = [],
   fecha,
@@ -169,10 +180,11 @@ function Dashboard({
             }
           : anterior
       );
-      return;
+      return resultado;
     }
 
     setEditor(null);
+    return resultado || { ok: true };
   };
 
   const manejarDuplicar = (comida) => {
@@ -467,6 +479,21 @@ function Dashboard({
         </div>
       </section>
 
+      {hidratacionMeta ? (
+        <HydrationTracker
+          perfil={perfil}
+          hidratacionMeta={hidratacionMeta}
+          diaHidratacion={diaHidratacion}
+          estadoHitos={estadoHitos}
+          alertaHito={alertaHitoHidratacion}
+          onDescartarAlerta={onDescartarAlertaHidratacion}
+          onSumarAgua={onSumarAgua}
+          onDeshacerAgua={onDeshacerAgua}
+          onCorregirTotalAgua={onCorregirTotalAgua}
+          onGuardarHorarioSueno={onGuardarHorarioSueno}
+        />
+      ) : null}
+
       <section className="mt-5">
         <div className="flex items-center justify-between gap-3 px-1">
           <div>
@@ -580,9 +607,20 @@ function Dashboard({
           </div>
         ) : (
           <ul className="mt-3 space-y-3">
-            {comidasFiltradas.map((comida) => (
+            {comidasFiltradas.map((comida) => {
+              const totalIngredientes = Array.isArray(comida.ingredientes)
+                ? comida.ingredientes.length
+                : 0;
+              const esReceta = Boolean(comida.esReceta || totalIngredientes > 1);
+
+              return (
               <li key={comida.id} className="tarjeta p-4">
-                <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEditor({ modo: 'editar', comida })}
+                  aria-label={`Ver detalle y editar ${comida.nombre}`}
+                  className="flex w-full gap-3 rounded-2xl text-left transition hover:bg-slate-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+                >
                   {comida.imagen ? (
                     <img
                       src={comida.imagen}
@@ -606,6 +644,11 @@ function Dashboard({
                           <span className="rounded-full bg-marca-50 px-2 py-0.5 text-[10px] font-semibold text-marca-700 ring-1 ring-inset ring-marca-200">
                             {normalizarToma(comida.toma, comida.creadoEn)}
                           </span>
+                          {esReceta ? (
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                              Receta · {totalIngredientes} ing.
+                            </span>
+                          ) : null}
                         </div>
                       </div>
 
@@ -621,13 +664,29 @@ function Dashboard({
                       {formatearGramos(comida.grasas)} g
                     </p>
 
+                    {totalIngredientes > 0 ? (
+                      <p className="mt-1 truncate text-[11px] font-medium text-marca-700">
+                        {comida.ingredientes
+                          .slice(0, 3)
+                          .map((ing) =>
+                            ing.gramos > 0
+                              ? `${ing.nombre} (${ing.gramos} g)`
+                              : ing.nombre
+                          )
+                          .join(', ')}
+                        {totalIngredientes > 3
+                          ? ` +${totalIngredientes - 3} más`
+                          : ''}
+                      </p>
+                    ) : null}
+
                     {comida.nota ? (
                       <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-slate-400">
                         {comida.nota}
                       </p>
                     ) : null}
                   </div>
-                </div>
+                </button>
 
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 pt-2">
                   <button
@@ -644,7 +703,7 @@ function Dashboard({
                     className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
                   >
                     <Pencil size={16} aria-hidden="true" />
-                    Editar
+                    {totalIngredientes > 0 ? 'Ver / Editar' : 'Editar'}
                   </button>
                   <button
                     type="button"
@@ -656,7 +715,8 @@ function Dashboard({
                   </button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>

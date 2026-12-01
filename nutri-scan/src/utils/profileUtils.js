@@ -15,6 +15,11 @@ import {
   obtenerRitmoInicial,
   pasosAKm,
 } from './nutritionCalc';
+import {
+  HORA_DESPERTAR_DEFECTO,
+  HORA_DORMIR_DEFECTO,
+  normalizarHoraHHMM,
+} from './hydrationCalc';
 
 export const PERFIL_PREDETERMINADO = Object.freeze({
   sexo: SEXOS.HOMBRE,
@@ -22,11 +27,15 @@ export const PERFIL_PREDETERMINADO = Object.freeze({
   pesoKg: 80,
   pesoObjetivoKg: 75,
   alturaCm: 175,
+  porcentajeGrasa: '',
   diasEntrenamiento: 3,
   unidadActividad: UNIDADES_ACTIVIDAD.KM,
   km: 5,
   pasos: 6500,
   ritmoSemanalKg: 0.45,
+  horaDespertar: HORA_DESPERTAR_DEFECTO,
+  horaDormir: HORA_DORMIR_DEFECTO,
+  notificacionesHidratacion: false,
 });
 
 function aNumero(valor, valorPorDefecto = 0) {
@@ -85,6 +94,14 @@ export function normalizarPerfil(perfil = {}) {
   const alturaCm = Math.round(
     limitar(aNumero(fuente.alturaCm, PERFIL_PREDETERMINADO.alturaCm), 100, 250)
   );
+  const grasaRaw = fuente.porcentajeGrasa;
+  const grasaNumero =
+    grasaRaw === '' || grasaRaw === null || grasaRaw === undefined
+      ? NaN
+      : Number(String(grasaRaw).replace(',', '.'));
+  const porcentajeGrasa = Number.isFinite(grasaNumero)
+    ? redondear(limitar(grasaNumero, 4, 65), 1)
+    : '';
   const diasEntrenamiento = Math.round(
     limitar(
       aNumero(fuente.diasEntrenamiento, PERFIL_PREDETERMINADO.diasEntrenamiento),
@@ -129,17 +146,31 @@ export function normalizarPerfil(perfil = {}) {
           objetivo
         );
 
+  const horaDespertar = normalizarHoraHHMM(
+    fuente.horaDespertar,
+    HORA_DESPERTAR_DEFECTO
+  );
+  const horaDormir = normalizarHoraHHMM(
+    fuente.horaDormir,
+    HORA_DORMIR_DEFECTO
+  );
+  const notificacionesHidratacion = Boolean(fuente.notificacionesHidratacion);
+
   return {
     sexo,
     edad,
     pesoKg,
     pesoObjetivoKg,
     alturaCm,
+    porcentajeGrasa,
     diasEntrenamiento,
     unidadActividad,
     km,
     pasos,
     ritmoSemanalKg,
+    horaDespertar,
+    horaDormir,
+    notificacionesHidratacion,
   };
 }
 

@@ -14,6 +14,10 @@ import {
   normalizarFavorito,
 } from '../utils/mealUtils.js';
 import { ordenarPesosCronologico } from '../utils/progressUtils.js';
+import {
+  fusionarHistorialHidratacion,
+  normalizarHistorialHidratacion,
+} from '../utils/hydrationCalc.js';
 
 export const PREFIJO_CLAVES = 'nutriscan_';
 export const VERSION_RESPALDO = 1;
@@ -254,9 +258,13 @@ export function crearRespaldo() {
       if (valor !== null) datos[clave] = valor;
     }
 
-    // Garantiza que la colección de favoritos siempre viaje en el respaldo.
+    // Garantiza que la colección de favoritos y el registro de hidratación
+    // siempre viajen en el respaldo.
     if (!Object.prototype.hasOwnProperty.call(datos, 'nutriscan_favoritos')) {
       datos.nutriscan_favoritos = '[]';
+    }
+    if (!Object.prototype.hasOwnProperty.call(datos, 'nutriscan_hidratacion')) {
+      datos.nutriscan_hidratacion = '{}';
     }
 
     return {
@@ -569,6 +577,9 @@ export async function analizarRespaldoAntesDeImportar(entrada) {
   const comidas = parsearJsonSeguro(validacion.datos.nutriscan_comidas, []);
   const favoritos = parsearJsonSeguro(validacion.datos.nutriscan_favoritos, []);
   const pesos = parsearJsonSeguro(validacion.datos.nutriscan_pesos, []);
+  const hidratacion = normalizarHistorialHidratacion(
+    parsearJsonSeguro(validacion.datos.nutriscan_hidratacion, {})
+  );
 
   const elementosConImagen = [
     ...(Array.isArray(comidas) ? comidas : []),
@@ -615,6 +626,7 @@ export async function analizarRespaldoAntesDeImportar(entrada) {
       totalComidas: Array.isArray(comidas) ? comidas.length : 0,
       totalFavoritos: Array.isArray(favoritos) ? favoritos.length : 0,
       totalPesos: Array.isArray(pesos) ? pesos.length : 0,
+      totalDiasHidratacion: Object.keys(hidratacion).length,
       tienePerfil: Boolean(validacion.datos.nutriscan_perfil),
       omitidos: validacion.omitidos,
     },
@@ -740,6 +752,18 @@ export async function importarRespaldo(entrada, opciones = {}) {
           ...(Array.isArray(importadosPesos) ? importadosPesos : []),
         ]);
         serializado = JSON.stringify(combinadosPesos);
+      } else if (clave === 'nutriscan_hidratacion') {
+        const importadaHidratacion = parsearJsonSeguro(valor, {});
+        const existenteHidratacion = reemplazar
+          ? {}
+          : parsearJsonSeguro(window.localStorage.getItem(clave), {});
+        const combinadaHidratacion = reemplazar
+          ? normalizarHistorialHidratacion(importadaHidratacion)
+          : fusionarHistorialHidratacion(
+              existenteHidratacion,
+              importadaHidratacion
+            );
+        serializado = JSON.stringify(combinadaHidratacion);
       } else {
         serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
       }

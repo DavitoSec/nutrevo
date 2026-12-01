@@ -2,22 +2,26 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  ChefHat,
   ImagePlus,
   KeyRound,
   Loader2,
   PencilLine,
+  Plus,
   RefreshCw,
   ScanBarcode,
   ScanLine,
   ShieldCheck,
   Sparkles,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import MealEditorModal from './MealEditorModal';
 import FavoritesModal from './FavoritesModal';
 
 const BarcodeScanner = lazy(() => import('./BarcodeScanner'));
+import { useLocalStorage } from '../hooks/useLocalStorage';
 import {
   comprimirImagen,
   crearMiniaturaDataUrl,
@@ -27,6 +31,8 @@ import { analizarComida, obtenerConfiguracionIA } from '../services/aiVisionServ
 import { etiquetaFecha } from '../utils/dateUtils';
 import {
   TOMAS_COMIDA,
+  calcularTotalesComidas,
+  consolidarReceta,
   crearIdComida,
   obtenerTomaPorHora,
 } from '../utils/mealUtils';
@@ -51,6 +57,14 @@ function MealScanner({
   const [editor, setEditor] = useState(null);
   const [favoritosAbiertos, setFavoritosAbiertos] = useState(false);
   const [configIA, setConfigIA] = useState(() => obtenerConfiguracionIA());
+  const [recetaItems, setRecetaItems] = useLocalStorage('receta_borrador', []);
+  const [recetaActiva, setRecetaActiva] = useState(() =>
+    Array.isArray(recetaItems) && recetaItems.length > 0
+  );
+  const [avisoReceta, setAvisoReceta] = useState('');
+
+  const itemsRecetaSeguros = Array.isArray(recetaItems) ? recetaItems : [];
+  const totalesReceta = calcularTotalesComidas(itemsRecetaSeguros);
 
   const camaraRef = useRef(null);
   const galeriaRef = useRef(null);
@@ -158,7 +172,7 @@ function MealScanner({
     const { datos } = resultado;
 
     setEditor({
-      modo: 'revisar',
+      modo: recetaActiva ? 'receta_ingrediente' : 'revisar',
       confianza: datos.confidence,
       comida: {
         nombre: datos.dish_name,
@@ -177,7 +191,7 @@ function MealScanner({
   const abrirManual = () => {
     setError('');
     setEditor({
-      modo: 'nueva',
+      modo: recetaActiva ? 'receta_ingrediente' : 'nueva',
       comida: { toma: tomaSeleccionada },
       confianza: null,
     });
@@ -186,7 +200,7 @@ function MealScanner({
   const abrirEditorDesdeCodigo = (datosProducto) => {
     setError('');
     setEditor({
-      modo: 'codigo_barras',
+      modo: recetaActiva ? 'receta_ingrediente' : 'codigo_barras',
       comida: {
         ...datosProducto,
         toma: tomaSeleccionada,
@@ -195,7 +209,62 @@ function MealScanner({
     });
   };
 
+  const eliminarElementoReceta = (idElemento) => {
+    setRecetaItems((anterior) => {
+      const lista = Array.isArray(anterior) ? anterior : [];
+      return lista.filter((item) => item.id !== idElemento);
+    });
+  };
+
+  const vaciarReceta = () => {
+    setRecetaItems([]);
+    setAvisoReceta('');
+  };
+
+  const consolidarYAbrirReceta = () => {
+    if (itemsRecetaSeguros.length === 0) return;
+
+    const consolidada = consolidarReceta(itemsRecetaSeguros, {
+      toma: tomaSeleccionada,
+    });
+
+    setEditor({
+      modo: 'receta',
+      comida: consolidada,
+      confianza: null,
+    });
+  };
+
   const guardarComida = (comida) => {
+    if (editor?.modo === 'receta_ingrediente') {
+      const nuevoElemento = {
+        ...comida,
+        id: comida?.id || crearIdComida(),
+      };
+      const exito = setRecetaItems((anterior) => {
+        const lista = Array.isArray(anterior) ? anterior : [];
+        return [...lista, nuevoElemento];
+      });
+
+      if (exito === false) {
+        setEditor((anterior) =>
+          anterior
+            ? {
+                ...anterior,
+                error:
+                  'No hay espacio suficiente en almacenamiento local para añadir el ingrediente.',
+              }
+            : anterior
+        );
+        return { ok: false };
+      }
+
+      setEditor(null);
+      reiniciar();
+      setAvisoReceta(`"${nuevoElemento.nombre}" añadido a la receta en curso.`);
+      return { ok: true };
+    }
+
     const resultado = onGuardarComida?.(comida);
 
     if (resultado && resultado.ok === false) {
@@ -209,11 +278,18 @@ function MealScanner({
             }
           : anterior
       );
-      return;
+      return resultado;
+    }
+
+    if (editor?.modo === 'receta') {
+      setRecetaItems([]);
+      setRecetaActiva(false);
+      setAvisoReceta('');
     }
 
     setEditor(null);
     reiniciar();
+    return resultado || { ok: true };
   };
 
   return (
@@ -272,6 +348,158 @@ function MealScanner({
           Código de barras
         </button>
       </div>
+
+      <section
+        aria-label="Modo Receta para agrupar ingredientes"
+        className={`rounded-3xl border p-4 shadow-sm transition ${
+          recetaActiva
+            ? 'border-marca-300 bg-marca-50/70'
+            : 'border-slate-200/80 bg-white'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <ChefHat
+                size={18}
+                className={recetaActiva ? 'text-marca-700' : 'text-slate-500'}
+                aria-hidden="true"
+              />
+              <h2 className="text-sm font-bold text-slate-900">Modo Receta</h2>
+              {itemsRecetaSeguros.length > 0 ? (
+                <span className="rounded-full bg-marca-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {itemsRecetaSeguros.length}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              {recetaActiva
+                ? 'Escanea con IA, código de barras o añade alimentos seguidos; al final los agruparás en un solo plato.'
+                : 'Actívalo para acumular varios ingredientes antes de guardar una sola comida compuesta.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={recetaActiva}
+            onClick={() => {
+              setRecetaActiva((anterior) => !anterior);
+              setAvisoReceta('');
+            }}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-2xl border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+              recetaActiva
+                ? 'border-marca-600 bg-marca-600 text-white'
+                : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            {recetaActiva ? 'Activo' : 'Activar'}
+          </button>
+        </div>
+
+        {recetaActiva || itemsRecetaSeguros.length > 0 ? (
+          <div className="mt-4 space-y-3 border-t border-slate-200/80 pt-3">
+            {avisoReceta ? (
+              <p
+                role="status"
+                className="rounded-2xl bg-white px-3 py-2 text-xs font-medium text-marca-800 ring-1 ring-inset ring-marca-200"
+              >
+                {avisoReceta}
+              </p>
+            ) : null}
+
+            {itemsRecetaSeguros.length > 0 ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-700">
+                    Receta en curso ({itemsRecetaSeguros.length}{' '}
+                    {itemsRecetaSeguros.length === 1
+                      ? 'elemento'
+                      : 'elementos'}
+                    )
+                  </span>
+                  <span className="font-bold text-slate-900">
+                    {totalesReceta.calorias} kcal · P {totalesReceta.proteinas} g
+                    · C {totalesReceta.carbohidratos} g · G {totalesReceta.grasas}{' '}
+                    g
+                  </span>
+                </div>
+
+                <ul className="space-y-2">
+                  {itemsRecetaSeguros.map((elemento) => (
+                    <li
+                      key={elemento.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl bg-white p-2.5 ring-1 ring-inset ring-slate-200"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        {elemento.imagen ? (
+                          <img
+                            src={elemento.imagen}
+                            alt={`Miniatura de ${elemento.nombre}`}
+                            className="h-10 w-10 shrink-0 rounded-xl object-cover"
+                          />
+                        ) : null}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-slate-900">
+                            {elemento.nombre}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {elemento.calorias} kcal · P {elemento.proteinas} g · C{' '}
+                            {elemento.carbohidratos} g · G {elemento.grasas} g
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => eliminarElementoReceta(elemento.id)}
+                        aria-label={`Quitar ${elemento.nombre} de la receta`}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-600 transition hover:bg-rose-50"
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={vaciarReceta}
+                    className="boton-secundario col-span-1 text-xs text-rose-700"
+                  >
+                    Vaciar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={consolidarYAbrirReceta}
+                    className="boton-primario col-span-2 text-xs"
+                  >
+                    <ChefHat size={17} aria-hidden="true" />
+                    Crear / Revisar receta ({itemsRecetaSeguros.length})
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col gap-2 rounded-2xl bg-white p-3 ring-1 ring-inset ring-slate-200/80">
+                <p className="text-xs leading-5 text-slate-600">
+                  Aún no has añadido ingredientes. Usa la cámara con IA, el
+                  código de barras o añade un alimento manualmente o desde la
+                  base de datos.
+                </p>
+                <button
+                  type="button"
+                  onClick={abrirManual}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Añadir ingrediente manual o desde BD
+                </button>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </section>
 
       {modoEscaner === 'codigo_barras' ? (
         <Suspense
@@ -552,12 +780,16 @@ function MealScanner({
         modo={editor?.modo || 'nueva'}
         comidaInicial={editor?.comida || null}
         imagenInicial={
-          editor?.modo === 'favorito' || editor?.modo === 'codigo_barras'
+          editor?.modo === 'favorito' ||
+          editor?.modo === 'codigo_barras' ||
+          editor?.modo === 'receta'
             ? null
             : miniatura
         }
         notaInicial={
-          editor?.modo === 'favorito' || editor?.modo === 'codigo_barras'
+          editor?.modo === 'favorito' ||
+          editor?.modo === 'codigo_barras' ||
+          editor?.modo === 'receta'
             ? ''
             : nota
         }
@@ -575,6 +807,25 @@ function MealScanner({
         fecha={fecha}
         onCerrar={() => setFavoritosAbiertos(false)}
         onRegistrarDirecto={(favorito) => {
+          if (recetaActiva) {
+            const nuevoElemento = {
+              ...favorito,
+              id: crearIdComida(),
+              creadoEn: new Date().toISOString(),
+            };
+            const exito = setRecetaItems((anterior) => {
+              const lista = Array.isArray(anterior) ? anterior : [];
+              return [...lista, nuevoElemento];
+            });
+            if (exito !== false) {
+              setFavoritosAbiertos(false);
+              setAvisoReceta(
+                `"${nuevoElemento.nombre}" añadido a la receta en curso.`
+              );
+            }
+            return;
+          }
+
           const resultado = onGuardarComida?.({
             ...favorito,
             id: crearIdComida(),
@@ -589,7 +840,7 @@ function MealScanner({
         onAjustarFavorito={(favorito) => {
           setFavoritosAbiertos(false);
           setEditor({
-            modo: 'favorito',
+            modo: recetaActiva ? 'receta_ingrediente' : 'favorito',
             comida: {
               ...favorito,
               id: undefined,

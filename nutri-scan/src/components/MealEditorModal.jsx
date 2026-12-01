@@ -46,6 +46,15 @@ const TEXTOS_MODO = {
     titulo: 'Revisar producto',
     subtitulo: 'Ajusta la ración o completa los valores antes de guardarlo.',
   },
+  receta_ingrediente: {
+    titulo: 'Añadir a la receta',
+    subtitulo: 'Ajusta este ingrediente antes de sumarlo a la receta.',
+  },
+  receta: {
+    titulo: 'Revisar receta',
+    subtitulo:
+      'Edita el nombre, los ingredientes o la ración antes de guardar.',
+  },
 };
 
 const ETIQUETAS_CONFIANZA = {
@@ -95,7 +104,7 @@ function MealEditorModal({
   const [factorActivo, setFactorActivo] = useState(1);
   const [baseBloqueada, setBaseBloqueada] = useState(true);
   const [error, setError] = useState('');
-  const [guardadoEnFavoritos, setGuardadoEnFavoritos] = useState(false);
+  const [marcarFavorito, setMarcarFavorito] = useState(false);
   const [ingredientes, setIngredientes] = useState([]);
   const [ingredientesBase, setIngredientesBase] = useState([]);
   const [contextoBD, setContextoBD] = useState(null);
@@ -151,7 +160,7 @@ function MealEditorModal({
       )
     );
     setError('');
-    setGuardadoEnFavoritos(false);
+    setMarcarFavorito(false);
     setContextoBD(null);
 
     const temporizador = window.setTimeout(() => nombreRef.current?.focus(), 100);
@@ -210,7 +219,6 @@ function MealEditorModal({
     }));
     setBaseBloqueada(totales.calorias > 0);
     setError('');
-    setGuardadoEnFavoritos(false);
   };
 
   const cambiarGramosIngrediente = (idIngrediente, textoGramos) => {
@@ -247,7 +255,6 @@ function MealEditorModal({
     }
 
     setError('');
-    setGuardadoEnFavoritos(false);
   };
 
   const aplicarFactor = (factor) => {
@@ -255,10 +262,38 @@ function MealEditorModal({
     setBaseBloqueada(true);
 
     if (ingredientesBase.length > 0) {
-      const escalados = ingredientesBase.map((item) => ({
-        ...item,
-        gramos: Math.max(0, redondearUnDecimal(item.gramos * factor)),
-      }));
+      const escalados = ingredientesBase.map((item) => {
+        const gramosEscalados = Math.max(
+          0,
+          redondearUnDecimal((item.gramos || 0) * factor)
+        );
+        if (item.caloriasDirectas !== undefined) {
+          return {
+            ...item,
+            gramos: gramosEscalados,
+            caloriasDirectas: Math.max(
+              0,
+              Math.round((item.caloriasDirectas || 0) * factor)
+            ),
+            proteinasDirectas: Math.max(
+              0,
+              redondearUnDecimal((item.proteinasDirectas || 0) * factor)
+            ),
+            carbohidratosDirectos: Math.max(
+              0,
+              redondearUnDecimal((item.carbohidratosDirectos || 0) * factor)
+            ),
+            grasasDirectas: Math.max(
+              0,
+              redondearUnDecimal((item.grasasDirectas || 0) * factor)
+            ),
+          };
+        }
+        return {
+          ...item,
+          gramos: gramosEscalados,
+        };
+      });
       const totales = sumarIngredientesPlato(escalados);
       setIngredientes(escalados);
       setFormulario((anterior) => ({
@@ -269,7 +304,6 @@ function MealEditorModal({
         grasas: String(totales.grasas),
       }));
       setError('');
-      setGuardadoEnFavoritos(false);
       return;
     }
 
@@ -283,7 +317,6 @@ function MealEditorModal({
       grasas: String(redondearUnDecimal(valoresBase.grasas * factor)),
     }));
     setError('');
-    setGuardadoEnFavoritos(false);
   };
 
   const construirDatosComida = () => {
@@ -323,6 +356,10 @@ function MealEditorModal({
       resultado.ingredientes = ingredientes;
     }
 
+    if (comidaInicial?.esReceta || modo === 'receta') {
+      resultado.esReceta = true;
+    }
+
     return resultado;
   };
 
@@ -332,29 +369,17 @@ function MealEditorModal({
     const datos = construirDatosComida();
     if (!datos) return;
 
-    onGuardar?.({
+    const resultado = onGuardar?.({
       ...datos,
       id: comidaInicial?.id || crearIdComida(),
       creadoEn: comidaInicial?.creadoEn || new Date().toISOString(),
     });
-  };
 
-  const agregarAFavoritos = () => {
-    if (!onGuardarFavorito) return;
+    if (resultado && resultado.ok === false) return;
 
-    const datos = construirDatosComida();
-    if (!datos) return;
-
-    const resultado = onGuardarFavorito(datos);
-    if (resultado && resultado.ok === false) {
-      setError(
-        resultado.error || 'No se pudo añadir el plato a favoritos.'
-      );
-      return;
+    if (marcarFavorito && onGuardarFavorito && modo !== 'receta_ingrediente') {
+      onGuardarFavorito(datos);
     }
-
-    setError('');
-    setGuardadoEnFavoritos(true);
   };
 
   const seleccionarDesdeBaseDatos = (alimento, accion) => {
@@ -439,7 +464,7 @@ function MealEditorModal({
     setFactorActivo(1);
     setBaseBloqueada(true);
     setError('');
-    setGuardadoEnFavoritos(false);
+    setMarcarFavorito(false);
     setContextoBD(null);
   };
 
@@ -464,7 +489,11 @@ function MealEditorModal({
                 ? 'Estimación de IA'
                 : modo === 'codigo_barras'
                   ? 'Open Food Facts'
-                  : 'Registro de comida'}
+                  : modo === 'receta'
+                    ? 'Receta consolidada'
+                    : modo === 'receta_ingrediente'
+                      ? 'Ingrediente de receta'
+                      : 'Registro de comida'}
             </p>
             <h2
               id="meal-editor-title"
@@ -574,8 +603,15 @@ function MealEditorModal({
                   <ul className="space-y-2">
                     {ingredientes.map((ingrediente) => {
                       const vals = calcularValoresIngrediente(ingrediente);
+                      const esManualDirecto =
+                        ingrediente.estadoMatch === 'manual';
                       const sinCoincidencia =
-                        ingrediente.estadoMatch !== 'coincidencia';
+                        ingrediente.estadoMatch !== 'coincidencia' &&
+                        !esManualDirecto;
+                      const mostrarGramosEditables =
+                        !esManualDirecto ||
+                        ingrediente.gramos > 0 ||
+                        ingrediente.calorias_100g > 0;
 
                       return (
                         <li
@@ -622,26 +658,34 @@ function MealEditorModal({
                           </div>
 
                           <div className="mt-2 flex items-center justify-between gap-2">
-                            <label className="flex items-center gap-1.5 text-xs text-slate-600">
-                              <span className="sr-only">
-                                Gramos de {ingrediente.nombre}
+                            {mostrarGramosEditables ? (
+                              <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                                <span className="sr-only">
+                                  Gramos de {ingrediente.nombre}
+                                </span>
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0"
+                                  step="1"
+                                  value={ingrediente.gramos}
+                                  onChange={(evento) =>
+                                    cambiarGramosIngrediente(
+                                      ingrediente.id,
+                                      evento.target.value
+                                    )
+                                  }
+                                  className="min-h-11 w-20 rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 focus:border-marca-500 focus:outline-none focus:ring-2 focus:ring-marca-200"
+                                />
+                                <span className="font-medium text-slate-500">
+                                  g
+                                </span>
+                              </label>
+                            ) : (
+                              <span className="inline-flex min-h-11 items-center rounded-xl bg-slate-100 px-2.5 text-xs font-medium text-slate-600">
+                                Entrada manual
                               </span>
-                              <input
-                                type="number"
-                                inputMode="decimal"
-                                min="0"
-                                step="1"
-                                value={ingrediente.gramos}
-                                onChange={(evento) =>
-                                  cambiarGramosIngrediente(
-                                    ingrediente.id,
-                                    evento.target.value
-                                  )
-                                }
-                                className="min-h-11 w-20 rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 focus:border-marca-500 focus:outline-none focus:ring-2 focus:ring-marca-200"
-                              />
-                              <span className="font-medium text-slate-500">g</span>
-                            </label>
+                            )}
 
                             {sinCoincidencia ? (
                               <button
@@ -849,24 +893,24 @@ function MealEditorModal({
                 />
               </div>
 
-              {onGuardarFavorito ? (
+              {onGuardarFavorito && modo !== 'receta_ingrediente' ? (
                 <button
                   type="button"
-                  onClick={agregarAFavoritos}
-                  aria-pressed={guardadoEnFavoritos}
+                  onClick={() => setMarcarFavorito((anterior) => !anterior)}
+                  aria-pressed={marcarFavorito}
                   className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                    guardadoEnFavoritos
+                    marcarFavorito
                       ? 'border-amber-300 bg-amber-50 text-amber-800'
                       : 'border-amber-200 bg-white text-amber-700 hover:bg-amber-50'
                   }`}
                 >
                   <Star
                     size={18}
-                    className={guardadoEnFavoritos ? 'fill-amber-500 text-amber-500' : ''}
+                    className={marcarFavorito ? 'fill-amber-500 text-amber-500' : ''}
                     aria-hidden="true"
                   />
-                  {guardadoEnFavoritos
-                    ? 'Plato añadido a favoritos'
+                  {marcarFavorito
+                    ? 'Se añadirá a favoritos al guardar'
                     : 'Añadir plato a favoritos'}
                 </button>
               ) : null}
@@ -879,7 +923,11 @@ function MealEditorModal({
             </button>
             <button type="submit" className="boton-primario">
               <Save size={18} aria-hidden="true" />
-              Guardar comida
+              {modo === 'receta_ingrediente'
+                ? 'Añadir a la receta'
+                : modo === 'receta'
+                  ? 'Guardar receta'
+                  : 'Guardar comida'}
             </button>
           </footer>
         </form>

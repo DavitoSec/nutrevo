@@ -289,6 +289,21 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
       proteinas: nutrientesCalculados.proteinas,
       carbohidratos: nutrientesCalculados.carbohidratos,
       grasas: nutrientesCalculados.grasas,
+      ingredientes: [
+        {
+          alimentoId: producto.codigo,
+          nombre: producto.nombre,
+          nombreCatalogo: producto.nombre,
+          fuente: 'Open Food Facts',
+          gramos: nutrientesCalculados.gramos,
+          calorias_100g: producto.calorias100g,
+          proteinas_100g: producto.proteinas100g,
+          carbohidratos_100g: producto.carbohidratos100g,
+          grasas_100g: producto.grasas100g,
+          estadoMatch: 'coincidencia',
+          notas: producto.tamanoPorcionTexto || '',
+        },
+      ],
       nota: partesNota.join(' · ').slice(0, 500),
       imagen: null,
     });

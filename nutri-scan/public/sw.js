@@ -4,8 +4,8 @@
  * pueda abrirse sin conexión. Las peticiones a servicios de IA nunca se cachean.
  */
 
-const CACHE_ESTATICO = 'nutriscan-estatico-v2';
-const CACHE_RUNTIME = 'nutriscan-runtime-v2';
+const CACHE_ESTATICO = 'nutriscan-estatico-v3';
+const CACHE_RUNTIME = 'nutriscan-runtime-v3';
 
 const RECURSOS_BASE = [
   './',
@@ -91,5 +91,26 @@ self.addEventListener('fetch', (evento) => {
 
       return respuestaCache || peticionRed;
     })
+  );
+});
+
+// Al pulsar una notificación local de hidratación, enfoca o abre NutriScan.
+self.addEventListener('notificationclick', (evento) => {
+  evento.notification.close();
+
+  evento.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientes) => {
+        for (const cliente of clientes) {
+          if ('focus' in cliente) {
+            return cliente.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow('./');
+        }
+        return undefined;
+      })
   );
 });

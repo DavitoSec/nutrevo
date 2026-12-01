@@ -28,6 +28,14 @@ import {
 } from './utils/progressUtils';
 import { fechaDesdeISO, obtenerFechaLocalISO } from './utils/dateUtils';
 import { calcularPlanNutricional } from './utils/nutritionCalc';
+import {
+  calcularAguaRecomendada,
+  construirTextoNotificacionHito,
+  evaluarEstadoHitosHidratacion,
+  normalizarDiaHidratacion,
+  normalizarHistorialHidratacion,
+} from './utils/hydrationCalc';
+import { mostrarNotificacionHidratacion } from './services/hydrationNotificationService';
 
 function App() {
   const [vista, setVista] = useState('hoy');
@@ -54,6 +62,14 @@ function App() {
     'pesos',
     []
   );
+  const [
+    hidratacionGuardada,
+    setHidratacionGuardada,
+    ,
+    recargarHidratacion,
+  ] = useLocalStorage('hidratacion', {});
+  const [alertaHitoHidratacion, setAlertaHitoHidratacion] = useState(null);
+  const [tickReloj, setTickReloj] = useState(() => Date.now());
 
   const perfil = useMemo(() => normalizarPerfil(perfilGuardado), [perfilGuardado]);
 
@@ -85,6 +101,72 @@ function App() {
   const pesos = useMemo(
     () => ordenarPesosCronologico(pesosGuardados),
     [pesosGuardados]
+  );
+
+  const hidratacionMeta = useMemo(
+    () => calcularAguaRecomendada(perfil),
+    [perfil]
+  );
+
+  const hidratacionHistorial = useMemo(
+    () => normalizarHistorialHidratacion(hidratacionGuardada),
+    [hidratacionGuardada]
+  );
+
+  const diaHidratacion = useMemo(
+    () => normalizarDiaHidratacion(hidratacionHistorial[fecha] || {}),
+    [hidratacionHistorial, fecha]
+  );
+
+  const hoyISO = obtenerFechaLocalISO(new Date(tickReloj));
+
+  const diaHidratacionHoy = useMemo(
+    () => normalizarDiaHidratacion(hidratacionHistorial[hoyISO] || {}),
+    [hidratacionHistorial, hoyISO]
+  );
+
+  const estadoHitosVista = useMemo(
+    () =>
+      evaluarEstadoHitosHidratacion({
+        totalMl: hidratacionMeta.totalMl,
+        consumidoMl: diaHidratacion.consumidoMl,
+        horaDespertar: perfil.horaDespertar,
+        horaDormir: perfil.horaDormir,
+        ahora: new Date(tickReloj),
+        fecha,
+        notificados: diaHidratacion.notificados,
+      }),
+    [
+      hidratacionMeta.totalMl,
+      diaHidratacion.consumidoMl,
+      diaHidratacion.notificados,
+      perfil.horaDespertar,
+      perfil.horaDormir,
+      tickReloj,
+      fecha,
+    ]
+  );
+
+  const estadoHitosHoy = useMemo(
+    () =>
+      evaluarEstadoHitosHidratacion({
+        totalMl: hidratacionMeta.totalMl,
+        consumidoMl: diaHidratacionHoy.consumidoMl,
+        horaDespertar: perfil.horaDespertar,
+        horaDormir: perfil.horaDormir,
+        ahora: new Date(tickReloj),
+        fecha: hoyISO,
+        notificados: diaHidratacionHoy.notificados,
+      }),
+    [
+      hidratacionMeta.totalMl,
+      diaHidratacionHoy.consumidoMl,
+      diaHidratacionHoy.notificados,
+      perfil.horaDespertar,
+      perfil.horaDormir,
+      tickReloj,
+      hoyISO,
+    ]
   );
 
   const comidasDelDia = useMemo(
@@ -120,6 +202,60 @@ function App() {
     return () =>
       window.removeEventListener(EVENTO_ERROR_ALMACENAMIENTO, manejarErrorAlmacen);
   }, []);
+
+  useEffect(() => {
+    const actualizarReloj = () => setTickReloj(Date.now());
+    const intervalo = window.setInterval(actualizarReloj, 30000);
+    const alVolver = () => {
+      if (document.visibilityState === 'visible') actualizarReloj();
+    };
+
+    window.addEventListener('focus', actualizarReloj);
+    document.addEventListener('visibilitychange', alVolver);
+
+    return () => {
+      window.clearInterval(intervalo);
+      window.removeEventListener('focus', actualizarReloj);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!estadoHitosHoy.hitoANotificar) return;
+    if (estadoHitosHoy.hitosAlcanzadosIds.length === 0) return;
+
+    const hito = estadoHitosHoy.hitoANotificar;
+    const texto = construirTextoNotificacionHito(hito);
+
+    // Registra inmediatamente los hitos alcanzados hoy en localStorage para no
+    // repetir notificaciones molestas durante el mismo día.
+    setHidratacionGuardada((anterior) => {
+      const mapa = normalizarHistorialHidratacion(anterior);
+      const actualHoy = normalizarDiaHidratacion(mapa[hoyISO] || {});
+      const notificadosActualizados = Array.from(
+        new Set([...actualHoy.notificados, ...estadoHitosHoy.hitosAlcanzadosIds])
+      );
+
+      return {
+        ...mapa,
+        [hoyISO]: {
+          ...actualHoy,
+          notificados: notificadosActualizados,
+        },
+      };
+    });
+
+    setAlertaHitoHidratacion({
+      hito,
+      texto: texto.cuerpo,
+    });
+
+    mostrarNotificacionHidratacion({
+      titulo: texto.titulo,
+      cuerpo: texto.cuerpo,
+      etiqueta: `nutriscan-hidratacion-${hoyISO}-${hito.id}`,
+    });
+  }, [estadoHitosHoy, hoyISO, setHidratacionGuardada]);
 
   const mostrarAviso = (tipo, texto) => setAviso({ tipo, texto });
 
@@ -292,6 +428,19 @@ function App() {
         const lista = Array.isArray(anteriores)
           ? anteriores.map((item) => normalizarFavorito(item))
           : [];
+        const yaExiste = lista.some(
+          (item) =>
+            item.nombre.trim().toLowerCase() ===
+              nuevoFavorito.nombre.trim().toLowerCase() &&
+            item.calorias === nuevoFavorito.calorias &&
+            item.proteinas === nuevoFavorito.proteinas &&
+            item.carbohidratos === nuevoFavorito.carbohidratos &&
+            item.grasas === nuevoFavorito.grasas &&
+            item.nota.trim().toLowerCase() ===
+              nuevoFavorito.nota.trim().toLowerCase()
+        );
+
+        if (yaExiste) return lista;
         return [nuevoFavorito, ...lista];
       });
 
@@ -406,11 +555,137 @@ function App() {
     [setPesosGuardados]
   );
 
+  const sumarAgua = useCallback(
+    (mlCantidad) => {
+      const ml = Math.max(0, Math.round(Number(mlCantidad) || 0));
+      if (ml <= 0) return { ok: false };
+
+      const ahora = new Date();
+      const hora = `${String(ahora.getHours()).padStart(2, '0')}:${String(
+        ahora.getMinutes()
+      ).padStart(2, '0')}`;
+
+      const resultado = setHidratacionGuardada((anterior) => {
+        const mapa = normalizarHistorialHidratacion(anterior);
+        const actual = normalizarDiaHidratacion(mapa[fecha] || {});
+        const nuevoRegistro = {
+          id: `agua_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          ml,
+          hora,
+          tipo: 'aporte',
+        };
+
+        return {
+          ...mapa,
+          [fecha]: {
+            ...actual,
+            consumidoMl: actual.consumidoMl + ml,
+            registros: [...actual.registros, nuevoRegistro],
+          },
+        };
+      });
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setErrorAlmacenamiento('');
+      setAlertaHitoHidratacion(null);
+      mostrarAviso(
+        'exito',
+        `+${ml >= 1000 ? `${(ml / 1000).toFixed(ml % 1000 === 0 ? 1 : 2)} L` : `${ml} ml`} de agua registrados.`
+      );
+      return { ok: true };
+    },
+    [fecha, setHidratacionGuardada]
+  );
+
+  const deshacerAgua = useCallback(() => {
+    let eliminadoMl = 0;
+
+    const resultado = setHidratacionGuardada((anterior) => {
+      const mapa = normalizarHistorialHidratacion(anterior);
+      const actual = normalizarDiaHidratacion(mapa[fecha] || {});
+      if (actual.registros.length === 0) return mapa;
+
+      const ultimo = actual.registros[actual.registros.length - 1];
+      eliminadoMl = Number(ultimo.ml) || 0;
+
+      return {
+        ...mapa,
+        [fecha]: {
+          ...actual,
+          consumidoMl: Math.max(0, actual.consumidoMl - eliminadoMl),
+          registros: actual.registros.slice(0, -1),
+        },
+      };
+    });
+
+    if (resultado && !resultado.ok) {
+      setErrorAlmacenamiento(resultado.error);
+      mostrarAviso('error', resultado.error);
+      return resultado;
+    }
+
+    if (eliminadoMl > 0) {
+      mostrarAviso('exito', `Se retiró el último aporte (−${eliminadoMl} ml).`);
+    }
+    return { ok: true };
+  }, [fecha, setHidratacionGuardada]);
+
+  const corregirTotalAgua = useCallback(
+    (nuevoTotalMl) => {
+      const total = Math.max(0, Math.round(Number(nuevoTotalMl) || 0));
+
+      const resultado = setHidratacionGuardada((anterior) => {
+        const mapa = normalizarHistorialHidratacion(anterior);
+        const actual = normalizarDiaHidratacion(mapa[fecha] || {});
+
+        return {
+          ...mapa,
+          [fecha]: {
+            ...actual,
+            consumidoMl: total,
+            registros: [],
+          },
+        };
+      });
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      setAlertaHitoHidratacion(null);
+      mostrarAviso('exito', `Total de agua ajustado a ${total} ml.`);
+      return { ok: true };
+    },
+    [fecha, setHidratacionGuardada]
+  );
+
+  const guardarHorarioSueno = useCallback(
+    (datosHorario = {}) => {
+      const resultado = guardarPerfil({
+        ...perfil,
+        ...datosHorario,
+      });
+      if (resultado?.ok) {
+        mostrarAviso('exito', 'Horario de hidratación actualizado.');
+      }
+      return resultado;
+    },
+    [guardarPerfil, perfil]
+  );
+
   const alImportarRespaldo = useCallback(() => {
     recargarPerfil();
     recargarComidas();
     recargarFavoritos();
     recargarPesos();
+    recargarHidratacion();
     setFecha(obtenerFechaLocalISO());
 
     try {
@@ -418,7 +693,13 @@ function App() {
     } catch {
       setPerfilConfigurado(false);
     }
-  }, [recargarPerfil, recargarComidas, recargarFavoritos, recargarPesos]);
+  }, [
+    recargarPerfil,
+    recargarComidas,
+    recargarFavoritos,
+    recargarPesos,
+    recargarHidratacion,
+  ]);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -516,6 +797,16 @@ function App() {
 
             <Dashboard
               plan={plan}
+              perfil={perfil}
+              hidratacionMeta={hidratacionMeta}
+              diaHidratacion={diaHidratacion}
+              estadoHitos={estadoHitosVista}
+              alertaHitoHidratacion={alertaHitoHidratacion}
+              onDescartarAlertaHidratacion={() => setAlertaHitoHidratacion(null)}
+              onSumarAgua={sumarAgua}
+              onDeshacerAgua={deshacerAgua}
+              onCorregirTotalAgua={corregirTotalAgua}
+              onGuardarHorarioSueno={guardarHorarioSueno}
               comidas={comidasDelDia}
               favoritos={favoritos}
               fecha={fecha}
