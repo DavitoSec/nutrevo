@@ -913,7 +913,9 @@ function App() {
             enStandalone={enStandalone}
             onGuardarPerfil={guardarPerfil}
             onRespaldoImportado={alImportarRespaldo}
-            onAbrirGuiaInstalacion={() => setGuiaInstalacionAbierta(true)}
+            onAbrirGuiaInstalacion={() => {
+              if (!enStandalone) setGuiaInstalacionAbierta(true);
+            }}
             onAbrirTutorialApp={() => setTutorialPWAAbierto(true)}
           />
         ) : null}
@@ -922,7 +924,7 @@ function App() {
       <Navbar vista={vista} onCambiarVista={cambiarVista} />
 
       <InstallGuideModal
-        abierto={guiaInstalacionAbierta && !tutorialPWAAbierto}
+        abierto={!enStandalone && guiaInstalacionAbierta && !tutorialPWAAbierto}
         infoNavegador={infoNavegador}
         eventoInstalacion={eventoInstalacion}
         onInstalarDirecto={async () => {

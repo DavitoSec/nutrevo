@@ -1870,38 +1870,50 @@ function ProfileSettings({
       <section className="tarjeta">
         <div className="flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-            <Smartphone size={20} aria-hidden="true" />
+            {enStandalone ? (
+              <HelpCircle size={20} aria-hidden="true" />
+            ) : (
+              <Smartphone size={20} aria-hidden="true" />
+            )}
           </div>
           <div>
             <h2 className="text-lg font-bold tracking-tight text-slate-900">
-              Guía de instalación y tutorial
+              {enStandalone
+                ? 'Tutorial de NutriScan'
+                : 'Tutorial y guía de instalación'}
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-slate-500">
               {enStandalone
-                ? 'Estás usando NutriScan como app instalada. Puedes repasar el tutorial cuando quieras.'
-                : 'Aprende cómo instalar NutriScan en Chrome o Safari o repasa las secciones de la app.'}
+                ? 'Repasa cómo funciona cada apartado de la app cuando lo necesites.'
+                : 'Repasa cómo funciona cada apartado o consulta cómo instalar la app en Chrome o Safari.'}
             </p>
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => onAbrirGuiaInstalacion?.()}
-            className="boton-secundario px-3 text-xs"
-          >
-            <Smartphone size={16} aria-hidden="true" />
-            Guía de instalación PWA
-          </button>
-
+        <div
+          className={`mt-4 grid grid-cols-1 gap-2 ${
+            enStandalone ? '' : 'sm:grid-cols-2'
+          }`}
+        >
           <button
             type="button"
             onClick={() => onAbrirTutorialApp?.()}
             className="boton-secundario px-3 text-xs"
           >
             <HelpCircle size={16} aria-hidden="true" />
-            Volver a ver tutorial
+            Ver tutorial de la app
           </button>
+
+          {!enStandalone ? (
+            <button
+              type="button"
+              onClick={() => onAbrirGuiaInstalacion?.()}
+              className="boton-secundario px-3 text-xs"
+            >
+              <Smartphone size={16} aria-hidden="true" />
+              Guía de instalación PWA
+            </button>
+          ) : null}
         </div>
       </section>
 

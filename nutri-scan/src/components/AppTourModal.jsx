@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Droplets,
@@ -13,39 +14,63 @@ import {
 const PASOS_TUTORIAL = [
   {
     id: 'hoy',
-    apartado: 'Hoy · Resumen diario',
-    titulo: 'Calorías y comidas en un vistazo',
-    descripcion:
-      'Consulta cuánto te queda para hoy, filtra por toma y duplica o revisa los ingredientes de cualquier plato en segundos.',
+    apartado: 'Hoy · Dashboard diario',
+    titulo: 'Controla tu día de un vistazo',
+    resumen: 'Todo tu balance de calorías, macros y comidas en una pantalla.',
     Icono: CalendarDays,
     acento: 'bg-marca-50 text-marca-600 ring-marca-200',
+    puntoAcento: 'text-marca-600',
+    acciones: [
+      'Consulta calorías y macros restantes frente a tu meta del día.',
+      'Cambia de fecha con Hoy, Ayer o el calendario y filtra por toma (Desayuno, Comida, Cena o Snack).',
+      'Toca un plato para ver sus ingredientes y cantidades, editarlo o borrarlo.',
+      'Usa Duplicar para repetir cualquier comida de otro día con un toque.',
+    ],
   },
   {
     id: 'escanear',
-    apartado: 'Escanear · IA y Recetas',
-    titulo: 'Foto, código de barras o recetas',
-    descripcion:
-      'Analiza platos con IA, escanea envases sin gastar saldo o activa el Modo Receta para juntar varios ingredientes en un solo plato.',
+    apartado: 'Escanear · IA, Recetas y BD',
+    titulo: 'Registra comidas en segundos',
+    resumen: 'Cuatro formas rápidas según lo que vayas a comer.',
     Icono: ScanLine,
     acento: 'bg-violet-50 text-violet-600 ring-violet-200',
+    puntoAcento: 'text-violet-600',
+    acciones: [
+      'Haz una foto o súbela para que la IA calcule ingredientes y márcala como Favorito antes de guardar.',
+      'Escanea códigos de barras del supermercado gratis sin gastar saldo de IA.',
+      'Activa el Modo Receta para sumar varios ingredientes seguidos en un único plato.',
+      'Entra en Manual y abre la Base de datos de alimentos con tamaño medio o gramos exactos.',
+    ],
   },
   {
     id: 'hidratacion',
     apartado: 'Hidratación y Progreso',
     titulo: 'Agua por tramos y evolución',
-    descripcion:
-      'Registra agua con un toque según tus 4 tramos del día despierto y sigue tu gráfica semanal de peso y adherencia.',
+    resumen: 'Hitos repartidos en tu día despierto y seguimiento semanal.',
     Icono: Droplets,
     acento: 'bg-sky-50 text-sky-600 ring-sky-200',
+    puntoAcento: 'text-sky-600',
+    acciones: [
+      'Suma agua en Hoy con los botones de 250 ml, 500 ml, 1 L o tu propio valor.',
+      'Sigue los 4 hitos (1/4, 1/2, 3/4 y 4/4) adaptados a tu horario de sueño y actividad.',
+      'Activa las notificaciones para recibir avisos amigables si te retrasas en un tramo.',
+      'Anota tu peso en Progreso para sincronizar tu perfil y ver tu gráfica semanal y adherencia.',
+    ],
   },
   {
     id: 'perfil',
-    apartado: 'Perfil · Ajustes y Respaldos',
+    apartado: 'Perfil y Respaldos',
     titulo: 'Tus metas y datos 100% locales',
-    descripcion:
-      'Configura tus objetivos, horario de sueño, modelo de IA y exporta copias de seguridad JSON cuando lo necesites.',
+    resumen: 'Personaliza objetivos, motor de IA y copias de seguridad.',
     Icono: UserRound,
     acento: 'bg-amber-50 text-amber-600 ring-amber-200',
+    puntoAcento: 'text-amber-600',
+    acciones: [
+      'Ajusta biometría, fuerza, cardio (Pasos ↔ Km), ritmo semanal y horario de sueño.',
+      'Elige motor de IA (Gemini 3.8 Flash por defecto, Gratis u Otra) y consulta la ayuda (?).',
+      'Exporta e importa respaldos .json completos para no perder datos (nunca incluyen tu API key).',
+      'Vuelve a abrir este tutorial cuando quieras desde este mismo apartado.',
+    ],
   },
 ];
 
@@ -88,17 +113,17 @@ function AppTourModal({ abierto, onCompletar, onSaltar }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="app-tour-title"
-        className="w-full max-w-[480px] overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[92dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
         onClick={(evento) => evento.stopPropagation()}
       >
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-marca-600 text-white">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-marca-600 text-white">
               <Leaf size={18} aria-hidden="true" />
             </span>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-marca-600">
-                Bienvenido a NutriScan
+                Tutorial de NutriScan
               </p>
               <p className="text-xs font-medium text-slate-500">
                 Paso {indice + 1} de {PASOS_TUTORIAL.length}
@@ -116,28 +141,46 @@ function AppTourModal({ abierto, onCompletar, onSaltar }) {
           </button>
         </header>
 
-        <div className="px-5 py-6 text-center">
-          <div
-            className={`mx-auto flex h-16 w-16 items-center justify-center rounded-3xl ring-1 ring-inset ${pasoActual.acento}`}
-          >
-            <Icono size={30} aria-hidden="true" />
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <div className="text-center">
+            <div
+              className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl ring-1 ring-inset ${pasoActual.acento}`}
+            >
+              <Icono size={26} aria-hidden="true" />
+            </div>
+
+            <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+              {pasoActual.apartado}
+            </p>
+            <h2
+              id="app-tour-title"
+              className="mt-1 text-xl font-bold tracking-tight text-slate-900"
+            >
+              {pasoActual.titulo}
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              {pasoActual.resumen}
+            </p>
           </div>
 
-          <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-            {pasoActual.apartado}
-          </p>
-          <h2
-            id="app-tour-title"
-            className="mt-1 text-xl font-bold tracking-tight text-slate-900"
-          >
-            {pasoActual.titulo}
-          </h2>
-          <p className="mx-auto mt-2 max-w-[22rem] text-sm leading-6 text-slate-600">
-            {pasoActual.descripcion}
-          </p>
+          <ul className="mt-4 space-y-2 text-left">
+            {pasoActual.acciones.map((accion, idx) => (
+              <li
+                key={idx}
+                className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-xs leading-5 text-slate-700"
+              >
+                <CheckCircle2
+                  size={16}
+                  className={`mt-0.5 shrink-0 ${pasoActual.puntoAcento}`}
+                  aria-hidden="true"
+                />
+                <span>{accion}</span>
+              </li>
+            ))}
+          </ul>
 
           <div
-            className="mt-6 flex items-center justify-center gap-2"
+            className="mt-5 flex items-center justify-center gap-2"
             aria-label="Progreso del tutorial"
           >
             {PASOS_TUTORIAL.map((paso, idx) => (
