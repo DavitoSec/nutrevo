@@ -61,8 +61,8 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
             </h2>
             <p className="mt-0.5 text-xs leading-5 text-slate-500">
               {esGratis
-                ? 'Pasos para activar DeepSeek V4.1 Flash Free de forma gratuita.'
-                : 'Pasos para obtener tu clave gratuita de Google Gemini.'}
+                ? 'Pasos para activar el enrutador gratuito con visión de OpenRouter.'
+                : 'Pasos para obtener tu clave de Google Gemini.'}
             </p>
           </div>
           <button
@@ -104,6 +104,13 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
               </li>
             </ol>
 
+            <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] leading-5 text-amber-900">
+              <strong>Nota importante:</strong> para usar la API de Gemini sin
+              restricciones necesitas añadir crédito en{' '}
+              <strong>Google AI Studio / Google Cloud Billing</strong> (importe
+              mínimo <strong>5 €</strong>).
+            </p>
+
             <a
               href="https://aistudio.google.com/apikey"
               target="_blank"
@@ -122,10 +129,7 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
               />
               <figcaption className="flex items-center gap-1.5 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
                 <ImageIcon size={13} className="shrink-0" aria-hidden="true" />
-                <span>
-                  Esquema guía (puedes consultar detalles o añadir capturas reales en{' '}
-                  <code>docs/guia-api-keys.md</code>).
-                </span>
+                <span>Esquema guía</span>
               </figcaption>
             </figure>
           </section>
@@ -133,7 +137,7 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
           <section className="rounded-3xl border border-indigo-200 bg-indigo-50/40 p-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900">
-                2. Gratis (DeepSeek V4.1 Flash Free)
+                2. Gratis (OpenRouter Free con visión)
               </h3>
               <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
                 Sin tarjeta
@@ -143,7 +147,7 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
             <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs leading-5 text-slate-700">
               <li>
                 Regístrate gratis en <strong>OpenRouter</strong> (no exige tarjeta para modelos{' '}
-                <code>:free</code>).
+                <code>:free</code> ni para el enrutador <code>openrouter/free</code>).
               </li>
               <li>
                 Ve a <strong>Settings → Keys</strong> y pulsa <strong>Create Key</strong>.
@@ -174,7 +178,7 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
               <figcaption className="flex items-center gap-1.5 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
                 <ImageIcon size={13} className="shrink-0" aria-hidden="true" />
                 <span>
-                  Los modelos gratuitos pueden limitar peticiones o visión según disponibilidad.
+                  OpenRouter selecciona automáticamente un modelo gratuito compatible con imágenes según disponibilidad.
                 </span>
               </figcaption>
             </figure>

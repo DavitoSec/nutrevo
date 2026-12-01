@@ -33,6 +33,13 @@ export const MENSAJE_CUOTA_LLENA =
 
 const CLAVES_EXCLUIDAS = new Set(['nutriscan_api_key']);
 
+function esClaveExcluida(clave) {
+  return (
+    CLAVES_EXCLUIDAS.has(clave) ||
+    String(clave || '').startsWith('nutriscan_api_key_')
+  );
+}
+
 function esNavegador() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 }
@@ -249,7 +256,7 @@ export function crearRespaldo() {
       if (
         !clave ||
         !clave.startsWith(PREFIJO_CLAVES) ||
-        CLAVES_EXCLUIDAS.has(clave)
+        esClaveExcluida(clave)
       ) {
         continue;
       }
@@ -389,7 +396,7 @@ export function validarRespaldo(respaldo) {
   for (const clave of claves) {
     if (
       !clave.startsWith(PREFIJO_CLAVES) ||
-      CLAVES_EXCLUIDAS.has(clave) ||
+      esClaveExcluida(clave) ||
       clave.length > 120
     ) {
       omitidos += 1;
@@ -697,7 +704,7 @@ export async function importarRespaldo(entrada, opciones = {}) {
         if (
           clave &&
           clave.startsWith(PREFIJO_CLAVES) &&
-          !CLAVES_EXCLUIDAS.has(clave)
+          !esClaveExcluida(clave)
         ) {
           clavesActuales.push(clave);
         }

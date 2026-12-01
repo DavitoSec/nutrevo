@@ -526,17 +526,53 @@ function ProfileSettings({
   const guardarAjustesIA = () => {
     setMensajeIA(null);
     const clave = apiKey.trim();
+    const estadoProveedorActual = obtenerConfiguracionIA({
+      proveedor,
+      compania,
+    });
 
     if (clave) {
-      const resultadoClave = guardarApiKey(clave);
+      if (proveedor === PROVEEDORES_IA.GRATIS) {
+        if (clave.startsWith('AIza')) {
+          setMensajeIA({
+            tipo: 'error',
+            texto:
+              'Esa clave es de Google Gemini (AIza...). En la opción Gratis debes pegar una clave gratuita de OpenRouter (sk-or-v1-...).',
+          });
+          return;
+        }
+        if (clave.startsWith('sk-') && !clave.startsWith('sk-or-')) {
+          setMensajeIA({
+            tipo: 'error',
+            texto:
+              'En la opción Gratis debes usar una clave de OpenRouter (empieza por sk-or-v1-...), no de otro proveedor.',
+          });
+          return;
+        }
+      } else if (
+        proveedor === PROVEEDORES_IA.GEMINI &&
+        clave.startsWith('sk-or-')
+      ) {
+        setMensajeIA({
+          tipo: 'error',
+          texto:
+            'Has pegado una clave de OpenRouter (sk-or-...). Cambia a la pestaña Gratis o introduce tu clave de Gemini (AIza...).',
+        });
+        return;
+      }
+
+      const resultadoClave = guardarApiKey(clave, { proveedor, compania });
       if (!resultadoClave.ok) {
         setMensajeIA({ tipo: 'error', texto: resultadoClave.error });
         return;
       }
-    } else if (!configIA.tieneApiKey) {
+    } else if (!estadoProveedorActual.tieneApiKey) {
       setMensajeIA({
         tipo: 'error',
-        texto: 'Introduce una clave de API para activar el análisis con IA.',
+        texto:
+          proveedor === PROVEEDORES_IA.GRATIS
+            ? 'Introduce una clave gratuita de OpenRouter (sk-or-v1-...) antes de guardar la opción Gratis.'
+            : 'Introduce una clave de API para este proveedor antes de guardar.',
       });
       return;
     }
@@ -547,7 +583,10 @@ function ProfileSettings({
       return;
     }
 
-    const nuevaConfiguracion = obtenerConfiguracionIA();
+    const nuevaConfiguracion = obtenerConfiguracionIA({
+      proveedor,
+      compania,
+    });
     setConfigIA(nuevaConfiguracion);
     setProveedor(nuevaConfiguracion.proveedor);
     setCompania(nuevaConfiguracion.compania || 'gpt');
@@ -561,13 +600,16 @@ function ProfileSettings({
   };
 
   const quitarClaveIA = () => {
-    const eliminada = eliminarApiKey();
-    const nuevaConfiguracion = obtenerConfiguracionIA();
+    const eliminada = eliminarApiKey({ proveedor, compania });
+    const nuevaConfiguracion = obtenerConfiguracionIA({
+      proveedor,
+      compania,
+    });
     setConfigIA(nuevaConfiguracion);
 
     setMensajeIA(
       eliminada
-        ? { tipo: 'ok', texto: 'Clave local eliminada del dispositivo.' }
+        ? { tipo: 'ok', texto: 'Clave eliminada para este proveedor.' }
         : { tipo: 'error', texto: 'No se pudo eliminar la clave local.' }
     );
   };
@@ -580,6 +622,14 @@ function ProfileSettings({
     } else {
       setModelo(MODELOS_PREDETERMINADOS[nuevoProveedor]);
     }
+    setConfigIA(
+      obtenerConfiguracionIA({
+        proveedor: nuevoProveedor,
+        compania,
+      })
+    );
+    setApiKey('');
+    setMostrarClave(false);
     setMensajeIA(null);
   };
 
@@ -587,6 +637,14 @@ function ProfileSettings({
     setCompania(nuevaCompania);
     const info = COMPANIAS_OTRA[nuevaCompania] || COMPANIAS_OTRA.gpt;
     setModelo(info.modelos[0]);
+    setConfigIA(
+      obtenerConfiguracionIA({
+        proveedor: PROVEEDORES_IA.OTRA,
+        compania: nuevaCompania,
+      })
+    );
+    setApiKey('');
+    setMostrarClave(false);
     setMensajeIA(null);
   };
 
@@ -1408,7 +1466,7 @@ function ProfileSettings({
               {
                 id: PROVEEDORES_IA.GRATIS,
                 etiqueta: 'Gratis',
-                subetiqueta: 'DeepSeek V4.1',
+                subetiqueta: 'OpenRouter Free',
               },
               {
                 id: PROVEEDORES_IA.OTRA,
@@ -1490,9 +1548,9 @@ function ProfileSettings({
                 <code className="rounded bg-white/80 px-1 py-0.5 text-[11px]">
                   {MODELO_GRATIS_PRINCIPAL.id}
                 </code>
-                ). Necesitas una clave gratuita de OpenRouter (sin tarjeta). Si el
-                modelo gratuito no admite imagen en un momento dado, podrás usar
-                Gemini o entrada manual.
+                ) y selecciona automáticamente un modelo gratuito compatible con
+                visión. Necesitas una clave propia gratuita de OpenRouter (sin
+                tarjeta, empieza por <code>sk-or-v1-</code>).
               </p>
             </div>
 
@@ -1617,7 +1675,7 @@ function ProfileSettings({
                   aria-hidden="true"
                 />
                 <span className="text-marca-700">
-                  Clave guardada solo en este dispositivo.
+                  Clave guardada para este proveedor en este dispositivo.
                 </span>
               </>
             ) : (
@@ -1628,7 +1686,8 @@ function ProfileSettings({
                   aria-hidden="true"
                 />
                 <span className="text-amber-700">
-                  Sin clave configurada. El escáner con IA estará desactivado.
+                  Sin clave configurada para esta opción. El escáner con IA no la
+                  usará hasta que guardes una.
                 </span>
               </>
             )}

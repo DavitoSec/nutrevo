@@ -33,8 +33,8 @@ export const MODELOS_GEMINI = Object.freeze([
 ]);
 
 export const MODELO_GRATIS_PRINCIPAL = Object.freeze({
-  id: 'deepseek/deepseek-v4.1-flash:free',
-  etiqueta: 'DeepSeek V4.1 Flash Free',
+  id: 'openrouter/free',
+  etiqueta: 'OpenRouter Free (Visión automática)',
   servicio: 'OpenRouter (capa gratuita)',
   endpoint: 'https://openrouter.ai/api/v1/chat/completions',
   requiereApiKey: true,
@@ -246,7 +246,11 @@ function normalizarModelo(proveedor, modelo, compania = 'gpt') {
   const limpio = String(modelo || '').trim();
 
   if (proveedor === PROVEEDORES_IA.GRATIS) {
-    return limpio || MODELO_GRATIS_PRINCIPAL.id;
+    // Sustituye identificadores heredados inexistentes por el enrutador oficial con visión.
+    if (!limpio || limpio === 'deepseek/deepseek-v4.1-flash:free') {
+      return MODELO_GRATIS_PRINCIPAL.id;
+    }
+    return limpio;
   }
 
   if (proveedor === PROVEEDORES_IA.GEMINI) {
@@ -264,39 +268,126 @@ function normalizarModelo(proveedor, modelo, compania = 'gpt') {
   return limpio;
 }
 
-/**
- * Clave de API efectiva. Prioriza la variable de entorno y después localStorage.
- *
- * @returns {string}
- */
-export function obtenerApiKey() {
-  const claveEntorno = leerEntorno('VITE_API_KEY');
-  if (claveEntorno) return claveEntorno;
+function obtenerClaveAlmacenamientoApiKey({ proveedor, compania } = {}) {
+  const prov = normalizarProveedor(
+    proveedor ||
+      leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
+      leerEntorno('VITE_AI_PROVIDER')
+  );
 
-  return leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
+  if (prov === PROVEEDORES_IA.GRATIS) {
+    return `${CLAVES_ALMACENAMIENTO.API_KEY}_gratis`;
+  }
+
+  if (prov === PROVEEDORES_IA.OTRA) {
+    const comp = normalizarCompania(
+      compania || leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA)
+    );
+    return `${CLAVES_ALMACENAMIENTO.API_KEY}_otra_${comp}`;
+  }
+
+  return `${CLAVES_ALMACENAMIENTO.API_KEY}_gemini`;
+}
+
+function esClaveLegacyCompatible(claveLegacy, proveedor, compania) {
+  const limpia = String(claveLegacy || '').trim();
+  if (!limpia) return false;
+
+  if (limpia.startsWith('AIza')) {
+    return proveedor === PROVEEDORES_IA.GEMINI;
+  }
+
+  if (limpia.startsWith('sk-or-')) {
+    return (
+      proveedor === PROVEEDORES_IA.GRATIS ||
+      (proveedor === PROVEEDORES_IA.OTRA && compania === 'meta')
+    );
+  }
+
+  if (limpia.startsWith('sk-ant-')) {
+    return proveedor === PROVEEDORES_IA.OTRA && compania === 'claude';
+  }
+
+  const proveedorGuardado = normalizarProveedor(
+    leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR)
+  );
+  return proveedorGuardado === proveedor;
+}
+
+function leerClaveLocalParaProveedor(proveedor, compania) {
+  const claveEspecifica = obtenerClaveAlmacenamientoApiKey({
+    proveedor,
+    compania,
+  });
+  const directa = leerAlmacen(claveEspecifica).trim();
+  if (directa) return directa;
+
+  const legacy = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
+  if (esClaveLegacyCompatible(legacy, proveedor, compania)) {
+    return legacy;
+  }
+
+  return '';
 }
 
 /**
- * Guarda o elimina la clave personal en localStorage.
+ * Clave de API efectiva para el proveedor indicado (por defecto el activo).
+ * Prioriza la variable de entorno y después localStorage.
+ *
+ * @param {{ proveedor?: string, compania?: string }} opciones
+ * @returns {string}
+ */
+export function obtenerApiKey(opciones = {}) {
+  const claveEntorno = leerEntorno('VITE_API_KEY');
+  if (claveEntorno) return claveEntorno;
+
+  const proveedor = normalizarProveedor(
+    opciones.proveedor ||
+      leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
+      leerEntorno('VITE_AI_PROVIDER')
+  );
+  const compania = normalizarCompania(
+    opciones.compania || leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA)
+  );
+
+  return leerClaveLocalParaProveedor(proveedor, compania);
+}
+
+/**
+ * Guarda o elimina la clave personal de un proveedor concreto en localStorage.
  *
  * @param {string} apiKey
+ * @param {{ proveedor?: string, compania?: string }} opciones
  * @returns {{ ok: boolean, mensaje?: string, error?: string }}
  */
-export function guardarApiKey(apiKey) {
+export function guardarApiKey(apiKey, opciones = {}) {
   const limpia = String(apiKey || '').trim();
 
   if (!esNavegador()) {
     return { ok: false, error: 'El almacenamiento local no está disponible.' };
   }
 
+  const proveedor = normalizarProveedor(
+    opciones.proveedor ||
+      leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
+      leerEntorno('VITE_AI_PROVIDER')
+  );
+  const compania = normalizarCompania(
+    opciones.compania || leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA)
+  );
+  const claveDestino = obtenerClaveAlmacenamientoApiKey({
+    proveedor,
+    compania,
+  });
+
   if (!limpia) {
-    const eliminada = eliminarAlmacen(CLAVES_ALMACENAMIENTO.API_KEY);
+    const eliminada = eliminarApiKey({ proveedor, compania });
     return eliminada
       ? { ok: true, mensaje: 'Clave de API eliminada del dispositivo.' }
       : { ok: false, error: 'No se pudo eliminar la clave de API.' };
   }
 
-  const resultado = escribirAlmacen(CLAVES_ALMACENAMIENTO.API_KEY, limpia);
+  const resultado = escribirAlmacen(claveDestino, limpia);
 
   return resultado.ok
     ? { ok: true, mensaje: 'Clave de API guardada en este dispositivo.' }
@@ -304,38 +395,64 @@ export function guardarApiKey(apiKey) {
 }
 
 /**
- * Elimina la clave de API guardada en localStorage.
+ * Elimina la clave de API guardada en localStorage para el proveedor indicado.
  *
+ * @param {{ proveedor?: string, compania?: string }} opciones
  * @returns {boolean}
  */
-export function eliminarApiKey() {
-  return eliminarAlmacen(CLAVES_ALMACENAMIENTO.API_KEY);
+export function eliminarApiKey(opciones = {}) {
+  const proveedor = normalizarProveedor(
+    opciones.proveedor ||
+      leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
+      leerEntorno('VITE_AI_PROVIDER')
+  );
+  const compania = normalizarCompania(
+    opciones.compania || leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA)
+  );
+  const claveDestino = obtenerClaveAlmacenamientoApiKey({
+    proveedor,
+    compania,
+  });
+
+  const okEspecifica = eliminarAlmacen(claveDestino);
+  const legacy = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
+  if (legacy && esClaveLegacyCompatible(legacy, proveedor, compania)) {
+    eliminarAlmacen(CLAVES_ALMACENAMIENTO.API_KEY);
+  }
+
+  return okEspecifica;
 }
 
 /**
  * Devuelve la configuración de IA sin exponer la clave.
+ * Permite consultar el estado de clave de un proveedor/compañía concretos.
  *
+ * @param {{ proveedor?: string, compania?: string }} filtros
  * @returns {{
  *   proveedor: string,
+ *   compania: string,
  *   modelo: string,
  *   tieneApiKey: boolean,
  *   origenClave: 'entorno' | 'local' | 'ninguna'
  * }}
  */
-export function obtenerConfiguracionIA() {
+export function obtenerConfiguracionIA(filtros = {}) {
   const proveedorCrudo =
-    leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) || leerEntorno('VITE_AI_PROVIDER');
+    filtros.proveedor ||
+    leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
+    leerEntorno('VITE_AI_PROVIDER');
   const proveedor = normalizarProveedor(proveedorCrudo);
   const modeloCrudo =
     leerAlmacen(CLAVES_ALMACENAMIENTO.MODELO) || leerEntorno('VITE_AI_MODEL');
-  const companiaAlmacenada = leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA);
+  const companiaAlmacenada =
+    filtros.compania || leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA);
   const compania = normalizarCompania(
     companiaAlmacenada || deducirCompaniaPorModelo(modeloCrudo)
   );
   const modelo = normalizarModelo(proveedor, modeloCrudo, compania);
 
   const claveEntorno = leerEntorno('VITE_API_KEY');
-  const claveLocal = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
+  const claveLocal = leerClaveLocalParaProveedor(proveedor, compania);
 
   return {
     proveedor,
@@ -668,6 +785,9 @@ async function llamarOpenAICompatible({
 
   if (esOpenRouter) {
     headers['X-Title'] = 'NutriScan';
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      headers['HTTP-Referer'] = window.location.origin;
+    }
   }
 
   const cuerpo = {
@@ -898,14 +1018,43 @@ export async function analizarComida({
       (proveedorFinal === configuracion.proveedor ? configuracion.modelo : ''),
     companiaFinal
   );
-  const clave = String(apiKey || obtenerApiKey()).trim();
+  const clave = String(
+    apiKey ||
+      obtenerApiKey({
+        proveedor: proveedorFinal,
+        compania: companiaFinal,
+      })
+  ).trim();
 
   if (!clave) {
     return crearFallo(
       proveedorFinal === PROVEEDORES_IA.GRATIS
-        ? 'Falta tu clave gratuita (OpenRouter) para usar DeepSeek V4.1 Flash Free. Añádela en Perfil o introduce los datos manualmente.'
-        : 'No hay una clave de API configurada. Añádela en Perfil o define VITE_API_KEY.',
+        ? 'Falta tu clave gratuita de OpenRouter (sk-or-v1-...) para usar la opción Gratis. Añádela en Perfil o introduce los datos manualmente.'
+        : 'No hay una clave de API configurada para este proveedor. Añádela en Perfil o define VITE_API_KEY.',
       'SIN_CLAVE_API'
+    );
+  }
+
+  if (proveedorFinal === PROVEEDORES_IA.GRATIS) {
+    if (clave.startsWith('AIza')) {
+      return crearFallo(
+        'La clave guardada parece de Google Gemini (AIza...). Para la opción Gratis necesitas una clave gratuita de OpenRouter (sk-or-v1-...).',
+        'CLAVE_INCOMPATIBLE'
+      );
+    }
+    if (clave.startsWith('sk-') && !clave.startsWith('sk-or-')) {
+      return crearFallo(
+        'Para la opción Gratis debes usar una clave de OpenRouter (empieza por sk-or-v1-...), no una clave directa de otro proveedor.',
+        'CLAVE_INCOMPATIBLE'
+      );
+    }
+  } else if (
+    proveedorFinal === PROVEEDORES_IA.GEMINI &&
+    clave.startsWith('sk-or-')
+  ) {
+    return crearFallo(
+      'Has seleccionado Gemini pero la clave introducida es de OpenRouter (sk-or-...). Cambia a Gratis o introduce tu clave AIza... de Gemini.',
+      'CLAVE_INCOMPATIBLE'
     );
   }
 
@@ -992,13 +1141,24 @@ export async function analizarComida({
         (detalleError.includes('image') ||
           detalleError.includes('vision') ||
           detalleError.includes('multimodal') ||
+          detalleError.includes('no endpoints found') ||
           proveedorFinal === PROVEEDORES_IA.GRATIS)
       ) {
         return crearFallo(
           proveedorFinal === PROVEEDORES_IA.GRATIS
-            ? 'El proveedor gratuito (DeepSeek V4.1 Flash Free) no admite visión multimodal en este endpoint o el modelo no está disponible. Cambia a Gemini (recomendada) o introduce los datos manualmente.'
+            ? 'No hay ningún modelo gratuito con visión disponible en OpenRouter ahora mismo o tu clave no admite esta petición. Prueba de nuevo en un minuto, cambia a Gemini o introduce los datos manualmente.'
             : 'Este modelo no admite análisis de imágenes o no está disponible con tu clave. Prueba otro modelo o introduce los datos manualmente.',
           'VISION_NO_SOPORTADA',
+          { estadoHttp: respuesta.status }
+        );
+      }
+
+      if (respuesta.status === 402) {
+        return crearFallo(
+          proveedorFinal === PROVEEDORES_IA.GEMINI
+            ? 'Tu cuenta de Gemini requiere añadir crédito o facturación activa (mínimo 5 € en Google AI Studio / Cloud Billing).'
+            : 'Tu cuenta en este proveedor no tiene crédito suficiente para procesar la petición.',
+          'SIN_CREDITO',
           { estadoHttp: respuesta.status }
         );
       }

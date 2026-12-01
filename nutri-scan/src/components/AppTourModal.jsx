@@ -2,74 +2,129 @@ import { useEffect, useState } from 'react';
 import {
   CalendarDays,
   CheckCircle2,
+  ChefHat,
   ChevronLeft,
   ChevronRight,
   Droplets,
   Leaf,
-  ScanLine,
+  PlusCircle,
   UserRound,
   X,
 } from 'lucide-react';
 
 const PASOS_TUTORIAL = [
   {
-    id: 'hoy',
-    apartado: 'Hoy · Dashboard diario',
-    titulo: 'Controla tu día de un vistazo',
-    resumen: 'Todo tu balance de calorías, macros y comidas en una pantalla.',
-    Icono: CalendarDays,
-    acento: 'bg-marca-50 text-marca-600 ring-marca-200',
-    puntoAcento: 'text-marca-600',
-    acciones: [
-      'Consulta calorías y macros restantes frente a tu meta del día.',
-      'Cambia de fecha con Hoy, Ayer o el calendario y filtra por toma (Desayuno, Comida, Cena o Snack).',
-      'Toca un plato para ver sus ingredientes y cantidades, editarlo o borrarlo.',
-      'Usa Duplicar para repetir cualquier comida de otro día con un toque.',
+    id: 'anadir_alimento',
+    etiquetaSeccion: '1 · Añadir alimento',
+    apartado: 'Escanear · Foto, código o BD',
+    titulo: 'Cómo añadir un alimento',
+    resumen:
+      'Registra cualquier comida en segundos desde Escanear o el botón + Añadir.',
+    Icono: PlusCircle,
+    acento: 'bg-marca-50 text-marca-700 ring-marca-200',
+    badgeNumero: 'bg-marca-600 text-white',
+    badgeSeccion: 'bg-marca-100 text-marca-800',
+    tipoLista: 'numerado',
+    pasos: [
+      {
+        titulo: 'Elige cómo capturarlo',
+        detalle:
+          'Haz una foto con IA, escanea un código de barras sin gastar saldo o entra en Manual → Base de datos.',
+      },
+      {
+        titulo: 'Ajusta ración y toma',
+        detalle:
+          'Revisa los gramos o escala con 0.5x–1.5x y marca Desayuno, Comida, Cena o Snack.',
+      },
+      {
+        titulo: 'Guarda o marca Favorito',
+        detalle:
+          'Activa Añadir plato a favoritos si lo repites a menudo y pulsa Guardar comida.',
+      },
     ],
   },
   {
-    id: 'escanear',
-    apartado: 'Escanear · IA, Recetas y BD',
-    titulo: 'Registra comidas en segundos',
-    resumen: 'Cuatro formas rápidas según lo que vayas a comer.',
-    Icono: ScanLine,
-    acento: 'bg-violet-50 text-violet-600 ring-violet-200',
-    puntoAcento: 'text-violet-600',
+    id: 'crear_receta',
+    etiquetaSeccion: '2 · Crear receta',
+    apartado: 'Escanear · Modo Receta',
+    titulo: 'Cómo crear una receta compuesta',
+    resumen:
+      'Une varios ingredientes en un solo plato conservando su desglose.',
+    Icono: ChefHat,
+    acento: 'bg-violet-50 text-violet-700 ring-violet-200',
+    badgeNumero: 'bg-violet-600 text-white',
+    badgeSeccion: 'bg-violet-100 text-violet-800',
+    tipoLista: 'numerado',
+    pasos: [
+      {
+        titulo: 'Activa el Modo Receta',
+        detalle:
+          'En Escanear, enciende Modo Receta y ve sumando cada ingrediente (foto IA, código o BD) con Añadir a la receta.',
+      },
+      {
+        titulo: 'Consolida el plato',
+        detalle:
+          'Pulsa Crear / Revisar receta, edita el nombre propuesto y confirma la toma del día.',
+      },
+      {
+        titulo: 'Inspecciona, favorece o duplica',
+        detalle:
+          'Toca la receta en Hoy para ver cada ingrediente y sus gramos, guárdala en Favoritos o duplícala otro día.',
+      },
+    ],
+  },
+  {
+    id: 'hoy',
+    etiquetaSeccion: '3 · Hoy',
+    apartado: 'Dashboard y tomas',
+    titulo: 'Tu resumen diario e historial',
+    resumen:
+      'Controla calorías y macros restantes, filtra por toma y repite platos.',
+    Icono: CalendarDays,
+    acento: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    puntoAcento: 'text-emerald-600',
+    badgeSeccion: 'bg-emerald-100 text-emerald-800',
+    tipoLista: 'vinetas',
     acciones: [
-      'Haz una foto o súbela para que la IA calcule ingredientes y márcala como Favorito antes de guardar.',
-      'Escanea códigos de barras del supermercado gratis sin gastar saldo de IA.',
-      'Activa el Modo Receta para sumar varios ingredientes seguidos en un único plato.',
-      'Entra en Manual y abre la Base de datos de alimentos con tamaño medio o gramos exactos.',
+      'Consulta de un vistazo tus calorías restantes y barras de proteínas, carbohidratos y grasas.',
+      'Muévete entre Hoy, Ayer o el calendario y filtra por Desayuno, Comida, Cena o Snack.',
+      'Toca cualquier comida para ver sus ingredientes o usa Duplicar para copiarla en un toque.',
     ],
   },
   {
     id: 'hidratacion',
-    apartado: 'Hidratación y Progreso',
-    titulo: 'Agua por tramos y evolución',
-    resumen: 'Hitos repartidos en tu día despierto y seguimiento semanal.',
+    etiquetaSeccion: '4 · Hidratación y Progreso',
+    apartado: 'Agua por tramos y peso',
+    titulo: 'Agua diaria y gráfica semanal',
+    resumen:
+      'Cumple tu meta de líquidos según tu horario y sigue tu evolución.',
     Icono: Droplets,
-    acento: 'bg-sky-50 text-sky-600 ring-sky-200',
+    acento: 'bg-sky-50 text-sky-700 ring-sky-200',
     puntoAcento: 'text-sky-600',
+    badgeSeccion: 'bg-sky-100 text-sky-800',
+    tipoLista: 'vinetas',
     acciones: [
-      'Suma agua en Hoy con los botones de 250 ml, 500 ml, 1 L o tu propio valor.',
-      'Sigue los 4 hitos (1/4, 1/2, 3/4 y 4/4) adaptados a tu horario de sueño y actividad.',
-      'Activa las notificaciones para recibir avisos amigables si te retrasas en un tramo.',
-      'Anota tu peso en Progreso para sincronizar tu perfil y ver tu gráfica semanal y adherencia.',
+      'Suma agua en Hoy con 250 ml, 500 ml, 1 L o un valor propio (y corrige o deshaz al instante).',
+      'Reparte el objetivo en 4 hitos (1/4, 1/2, 3/4 y 4/4) según tu sueño y activa avisos desde ⚙.',
+      'Registra tu peso en Progreso para sincronizar el perfil y ver tu adherencia semanal.',
     ],
   },
   {
     id: 'perfil',
-    apartado: 'Perfil y Respaldos',
-    titulo: 'Tus metas y datos 100% locales',
-    resumen: 'Personaliza objetivos, motor de IA y copias de seguridad.',
+    etiquetaSeccion: '5 · Perfil y Respaldos',
+    apartado: 'Metas, IA y copias .json',
+    titulo: 'Tus ajustes y copias seguras',
+    resumen:
+      'Personaliza objetivos, elige motor de IA y protege tus datos locales.',
     Icono: UserRound,
-    acento: 'bg-amber-50 text-amber-600 ring-amber-200',
+    acento: 'bg-amber-50 text-amber-700 ring-amber-200',
     puntoAcento: 'text-amber-600',
+    badgeSeccion: 'bg-amber-100 text-amber-800',
+    tipoLista: 'vinetas',
     acciones: [
-      'Ajusta biometría, fuerza, cardio (Pasos ↔ Km), ritmo semanal y horario de sueño.',
+      'Configura biometría, fuerza, cardio (Pasos ↔ Km), ritmo semanal y horas de despertar/dormir.',
       'Elige motor de IA (Gemini 3.8 Flash por defecto, Gratis u Otra) y consulta la ayuda (?).',
-      'Exporta e importa respaldos .json completos para no perder datos (nunca incluyen tu API key).',
-      'Vuelve a abrir este tutorial cuando quieras desde este mismo apartado.',
+      'Exporta o importa respaldos .json sin exponer tu API key y reabre este tutorial aquí.',
     ],
   },
 ];
@@ -149,12 +204,20 @@ function AppTourModal({ abierto, onCompletar, onSaltar }) {
               <Icono size={26} aria-hidden="true" />
             </div>
 
-            <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              {pasoActual.apartado}
-            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${pasoActual.badgeSeccion}`}
+              >
+                {pasoActual.etiquetaSeccion}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-400">
+                {pasoActual.apartado}
+              </span>
+            </div>
+
             <h2
               id="app-tour-title"
-              className="mt-1 text-xl font-bold tracking-tight text-slate-900"
+              className="mt-1.5 text-xl font-bold tracking-tight text-slate-900"
             >
               {pasoActual.titulo}
             </h2>
@@ -163,21 +226,46 @@ function AppTourModal({ abierto, onCompletar, onSaltar }) {
             </p>
           </div>
 
-          <ul className="mt-4 space-y-2 text-left">
-            {pasoActual.acciones.map((accion, idx) => (
-              <li
-                key={idx}
-                className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-xs leading-5 text-slate-700"
-              >
-                <CheckCircle2
-                  size={16}
-                  className={`mt-0.5 shrink-0 ${pasoActual.puntoAcento}`}
-                  aria-hidden="true"
-                />
-                <span>{accion}</span>
-              </li>
-            ))}
-          </ul>
+          {pasoActual.tipoLista === 'numerado' ? (
+            <ol className="mt-4 space-y-2 text-left">
+              {pasoActual.pasos.map((item, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3"
+                >
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${pasoActual.badgeNumero}`}
+                  >
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-900">
+                      {item.titulo}
+                    </p>
+                    <p className="mt-0.5 text-xs leading-5 text-slate-600">
+                      {item.detalle}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <ul className="mt-4 space-y-2 text-left">
+              {pasoActual.acciones.map((accion, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-xs leading-5 text-slate-700"
+                >
+                  <CheckCircle2
+                    size={16}
+                    className={`mt-0.5 shrink-0 ${pasoActual.puntoAcento}`}
+                    aria-hidden="true"
+                  />
+                  <span>{accion}</span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div
             className="mt-5 flex items-center justify-center gap-2"
@@ -188,7 +276,7 @@ function AppTourModal({ abierto, onCompletar, onSaltar }) {
                 key={paso.id}
                 type="button"
                 onClick={() => setIndice(idx)}
-                aria-label={`Ir al paso ${idx + 1}: ${paso.apartado}`}
+                aria-label={`Ir al paso ${idx + 1}: ${paso.etiquetaSeccion}`}
                 className={`h-2.5 rounded-full transition-all ${
                   idx === indice
                     ? 'w-7 bg-marca-600'
