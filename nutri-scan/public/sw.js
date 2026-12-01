@@ -1,17 +1,18 @@
 /*
- * Service Worker básico de NutriScan.
+ * Service Worker básico de Nutrevo.
  * Guarda la cáscara de la aplicación y los recursos estáticos para que la PWA
  * pueda abrirse sin conexión. Las peticiones a servicios de IA nunca se cachean.
  */
 
-const CACHE_ESTATICO = 'nutriscan-estatico-v3';
-const CACHE_RUNTIME = 'nutriscan-runtime-v3';
+const CACHE_ESTATICO = 'nutrevo-estatico-v1';
+const CACHE_RUNTIME = 'nutrevo-runtime-v1';
 
 const RECURSOS_BASE = [
   './',
   './index.html',
   './manifest.json',
   './favicon.ico',
+  './logo-nutrevo.svg',
   './icon-192.png',
   './icon-512.png',
 ];
@@ -36,7 +37,8 @@ self.addEventListener('activate', (evento) => {
           claves
             .filter(
               (clave) =>
-                clave.startsWith('nutriscan-') &&
+                (clave.startsWith('nutriscan-') ||
+                  clave.startsWith('nutrevo-')) &&
                 clave !== CACHE_ESTATICO &&
                 clave !== CACHE_RUNTIME
             )
@@ -94,7 +96,7 @@ self.addEventListener('fetch', (evento) => {
   );
 });
 
-// Al pulsar una notificación local de hidratación, enfoca o abre NutriScan.
+// Al pulsar una notificación local de hidratación, enfoca o abre Nutrevo.
 self.addEventListener('notificationclick', (evento) => {
   evento.notification.close();
 

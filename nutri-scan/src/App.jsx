@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Leaf,
   ShieldCheck,
   Target,
   X,
 } from 'lucide-react';
+import NutrEvoLogo from './components/NutrEvoLogo';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import MealScanner from './components/MealScanner';
@@ -24,14 +24,24 @@ import {
 } from './utils/pwaEnv';
 import {
   EVENTO_ERROR_ALMACENAMIENTO,
+  migrarAlmacenamientoAIDB,
   useLocalStorage,
 } from './hooks/useLocalStorage';
 import { normalizarPerfil, PERFIL_PREDETERMINADO } from './utils/profileUtils';
 import {
+  aligerarRegistroConImagen,
   crearIdComida,
   normalizarComida,
   normalizarFavorito,
+  rehidratarRegistroConImagen,
 } from './utils/mealUtils';
+import {
+  eliminarImagenIDB,
+  estaDisponibleIDB,
+  guardarColeccionIDB,
+  guardarImagenIDB,
+  obtenerTodasImagenesIDB,
+} from './services/indexedDbService';
 import {
   guardarRegistroPesoEnLista,
   ordenarPesosCronologico,
@@ -89,6 +99,7 @@ function App() {
   ] = useLocalStorage('hidratacion', {});
   const [alertaHitoHidratacion, setAlertaHitoHidratacion] = useState(null);
   const [tickReloj, setTickReloj] = useState(() => Date.now());
+  const [imagenesIDB, setImagenesIDB] = useState({});
 
   const perfil = useMemo(() => normalizarPerfil(perfilGuardado), [perfilGuardado]);
 
@@ -104,17 +115,24 @@ function App() {
   const comidas = useMemo(
     () =>
       Array.isArray(comidasGuardadas)
-        ? comidasGuardadas.map((comida) => normalizarComida(comida))
+        ? comidasGuardadas.map((comida) =>
+            rehidratarRegistroConImagen(normalizarComida(comida), imagenesIDB)
+          )
         : [],
-    [comidasGuardadas]
+    [comidasGuardadas, imagenesIDB]
   );
 
   const favoritos = useMemo(
     () =>
       Array.isArray(favoritosGuardados)
-        ? favoritosGuardados.map((favorito) => normalizarFavorito(favorito))
+        ? favoritosGuardados.map((favorito) =>
+            rehidratarRegistroConImagen(
+              normalizarFavorito(favorito),
+              imagenesIDB
+            )
+          )
         : [],
-    [favoritosGuardados]
+    [favoritosGuardados, imagenesIDB]
   );
 
   const pesos = useMemo(
@@ -234,7 +252,7 @@ function App() {
       setGuiaInstalacionAbierta(false);
       setAviso({
         tipo: 'exito',
-        texto: 'NutriScan instalada. Ábrela desde tu pantalla de inicio.',
+        texto: 'Nutrevo instalada. Ábrela desde tu pantalla de inicio.',
       });
     };
 
@@ -249,6 +267,23 @@ function App() {
       window.removeEventListener('appinstalled', manejarInstalada);
     };
   }, []);
+
+  // Migra automáticamente imágenes antiguas desde localStorage a IndexedDB al abrir.
+  useEffect(() => {
+    let cancelado = false;
+
+    migrarAlmacenamientoAIDB().then((res) => {
+      if (cancelado || !res?.ok) return;
+
+      setImagenesIDB(res.mapaImagenes || {});
+      if (res.comidasActualizadas) recargarComidas();
+      if (res.favoritosActualizados) recargarFavoritos();
+    });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [recargarComidas, recargarFavoritos]);
 
   useEffect(() => {
     const actualizarReloj = () => setTickReloj(Date.now());
@@ -333,48 +368,84 @@ function App() {
     (comida) => {
       if (!comida) return { ok: false };
 
-      const esEdicion = comidas.some((item) => item.id === comida.id);
+      const anterior = comidas.find((item) => item.id === comida.id);
+      const esEdicion = Boolean(anterior);
+      let comidaFinal = normalizarComida(comida);
 
+      // Si se registra una comida nueva mientras se consulta otro día, se
+      // conserva la hora actual pero se asigna la fecha seleccionada.
+      if (!esEdicion && fecha !== obtenerFechaLocalISO()) {
+        const diaSeleccionado = fechaDesdeISO(fecha);
+        const ahora = new Date();
+
+        if (diaSeleccionado) {
+          diaSeleccionado.setHours(
+            ahora.getHours(),
+            ahora.getMinutes(),
+            ahora.getSeconds(),
+            0
+          );
+          comidaFinal = {
+            ...comidaFinal,
+            creadoEn: diaSeleccionado.toISOString(),
+          };
+        }
+      }
+
+      let comidaParaGuardar = comidaFinal;
+      const idbActiva = estaDisponibleIDB();
+
+      if (idbActiva) {
+        if (comidaFinal.imagen) {
+          const { registroLigero, entradaImagen } = aligerarRegistroConImagen(
+            comidaFinal,
+            { prefijo: 'comida' }
+          );
+          if (entradaImagen) {
+            comidaParaGuardar = registroLigero;
+            setImagenesIDB((prev) => ({
+              ...prev,
+              [entradaImagen.id]: entradaImagen.dataUrl,
+            }));
+            guardarImagenIDB(entradaImagen.id, entradaImagen.dataUrl);
+          }
+        } else if (anterior?.imagenId) {
+          // El usuario retiró la fotografía al editar: limpia el blob en IndexedDB.
+          const idAnterior = anterior.imagenId;
+          comidaParaGuardar = { ...comidaFinal };
+          delete comidaParaGuardar.imagenId;
+          setImagenesIDB((prev) => {
+            const copia = { ...prev };
+            delete copia[idAnterior];
+            return copia;
+          });
+          eliminarImagenIDB(idAnterior);
+        }
+      }
+
+      let listaActualizada = [];
       const resultado = setComidasGuardadas((anteriores) => {
         const lista = Array.isArray(anteriores)
           ? anteriores.map((item) => normalizarComida(item))
           : [];
-        const existente = lista.some((item) => item.id === comida.id);
-        let comidaFinal = normalizarComida(comida);
+        const existente = lista.some((item) => item.id === comidaParaGuardar.id);
 
-        // Si se registra una comida nueva mientras se consulta otro día, se
-        // conserva la hora actual pero se asigna la fecha seleccionada.
-        if (!existente && fecha !== obtenerFechaLocalISO()) {
-          const diaSeleccionado = fechaDesdeISO(fecha);
-          const ahora = new Date();
-
-          if (diaSeleccionado) {
-            diaSeleccionado.setHours(
-              ahora.getHours(),
-              ahora.getMinutes(),
-              ahora.getSeconds(),
-              0
-            );
-            comidaFinal = {
-              ...comidaFinal,
-              creadoEn: diaSeleccionado.toISOString(),
-            };
-          }
-        }
-
-        if (existente) {
-          return lista.map((item) =>
-            item.id === comidaFinal.id ? comidaFinal : item
-          );
-        }
-
-        return [...lista, comidaFinal];
+        listaActualizada = existente
+          ? lista.map((item) =>
+              item.id === comidaParaGuardar.id ? comidaParaGuardar : item
+            )
+          : [...lista, comidaParaGuardar];
+        return listaActualizada;
       });
 
       if (resultado && !resultado.ok) {
         setErrorAlmacenamiento(resultado.error);
         mostrarAviso('error', resultado.error);
         return resultado;
+      }
+
+      if (idbActiva) {
+        guardarColeccionIDB('nutriscan_comidas', listaActualizada);
       }
 
       setErrorAlmacenamiento('');
@@ -404,26 +475,53 @@ function App() {
         0
       );
 
-      const copiaComida = normalizarComida({
-        ...comidaOriginal,
+      const copiaRehidratada = rehidratarRegistroConImagen(
+        comidaOriginal,
+        imagenesIDB
+      );
+      let copiaComida = normalizarComida({
+        ...copiaRehidratada,
         id: crearIdComida(),
+        imagenId: undefined,
         creadoEn: fechaBase.toISOString(),
         ingredientes: Array.isArray(comidaOriginal.ingredientes)
           ? comidaOriginal.ingredientes.map((item) => ({ ...item }))
           : undefined,
       });
 
+      const idbActiva = estaDisponibleIDB();
+      if (idbActiva && copiaComida.imagen) {
+        const { registroLigero, entradaImagen } = aligerarRegistroConImagen(
+          copiaComida,
+          { prefijo: 'comida', forzarNuevoId: true }
+        );
+        if (entradaImagen) {
+          copiaComida = registroLigero;
+          setImagenesIDB((prev) => ({
+            ...prev,
+            [entradaImagen.id]: entradaImagen.dataUrl,
+          }));
+          guardarImagenIDB(entradaImagen.id, entradaImagen.dataUrl);
+        }
+      }
+
+      let listaActualizada = [];
       const resultado = setComidasGuardadas((anteriores) => {
         const lista = Array.isArray(anteriores)
           ? anteriores.map((item) => normalizarComida(item))
           : [];
-        return [...lista, copiaComida];
+        listaActualizada = [...lista, copiaComida];
+        return listaActualizada;
       });
 
       if (resultado && !resultado.ok) {
         setErrorAlmacenamiento(resultado.error);
         mostrarAviso('error', resultado.error);
         return resultado;
+      }
+
+      if (idbActiva) {
+        guardarColeccionIDB('nutriscan_comidas', listaActualizada);
       }
 
       setErrorAlmacenamiento('');
@@ -435,16 +533,22 @@ function App() {
       );
       return { ok: true, comida: copiaComida };
     },
-    [fecha, setComidasGuardadas]
+    [fecha, imagenesIDB, setComidasGuardadas]
   );
 
   const eliminarComida = useCallback(
     (id) => {
-      const resultado = setComidasGuardadas((anteriores) =>
-        Array.isArray(anteriores)
+      const comidaObjetivo = Array.isArray(comidasGuardadas)
+        ? comidasGuardadas.find((item) => item?.id === id)
+        : null;
+
+      let listaActualizada = [];
+      const resultado = setComidasGuardadas((anteriores) => {
+        listaActualizada = Array.isArray(anteriores)
           ? anteriores.filter((comida) => comida.id !== id)
-          : []
-      );
+          : [];
+        return listaActualizada;
+      });
 
       if (resultado && !resultado.ok) {
         setErrorAlmacenamiento(resultado.error);
@@ -452,11 +556,23 @@ function App() {
         return resultado;
       }
 
+      if (estaDisponibleIDB()) {
+        guardarColeccionIDB('nutriscan_comidas', listaActualizada);
+        if (comidaObjetivo?.imagenId) {
+          eliminarImagenIDB(comidaObjetivo.imagenId);
+          setImagenesIDB((prev) => {
+            const copia = { ...prev };
+            delete copia[comidaObjetivo.imagenId];
+            return copia;
+          });
+        }
+      }
+
       setErrorAlmacenamiento('');
       mostrarAviso('exito', 'Comida eliminada.');
       return { ok: true };
     },
-    [setComidasGuardadas]
+    [comidasGuardadas, setComidasGuardadas]
   );
 
   const guardarPerfil = useCallback(
@@ -480,11 +596,19 @@ function App() {
     (plato) => {
       if (!plato) return { ok: false };
 
-      const nuevoFavorito = normalizarFavorito({
-        ...plato,
+      const platoConFoto = rehidratarRegistroConImagen(plato, imagenesIDB);
+      let nuevoFavorito = normalizarFavorito({
+        ...platoConFoto,
         id: undefined,
+        imagenId: undefined,
         creadoEn: new Date().toISOString(),
       });
+
+      let fueDuplicado = false;
+      let listaActualizada = [];
+      let entradaImagenNueva = null;
+
+      const idbActiva = estaDisponibleIDB();
 
       const resultado = setFavoritosGuardados((anteriores) => {
         const lista = Array.isArray(anteriores)
@@ -502,8 +626,23 @@ function App() {
               nuevoFavorito.nota.trim().toLowerCase()
         );
 
-        if (yaExiste) return lista;
-        return [nuevoFavorito, ...lista];
+        if (yaExiste) {
+          fueDuplicado = true;
+          listaActualizada = lista;
+          return lista;
+        }
+
+        if (idbActiva && nuevoFavorito.imagen) {
+          const aligerado = aligerarRegistroConImagen(nuevoFavorito, {
+            prefijo: 'fav',
+            forzarNuevoId: true,
+          });
+          nuevoFavorito = aligerado.registroLigero;
+          entradaImagenNueva = aligerado.entradaImagen;
+        }
+
+        listaActualizada = [nuevoFavorito, ...lista];
+        return listaActualizada;
       });
 
       if (resultado && !resultado.ok) {
@@ -512,20 +651,37 @@ function App() {
         return resultado;
       }
 
+      if (!fueDuplicado && idbActiva) {
+        if (entradaImagenNueva) {
+          setImagenesIDB((prev) => ({
+            ...prev,
+            [entradaImagenNueva.id]: entradaImagenNueva.dataUrl,
+          }));
+          guardarImagenIDB(entradaImagenNueva.id, entradaImagenNueva.dataUrl);
+        }
+        guardarColeccionIDB('nutriscan_favoritos', listaActualizada);
+      }
+
       setErrorAlmacenamiento('');
       mostrarAviso('exito', 'Plato añadido a favoritos.');
       return { ok: true, favorito: nuevoFavorito };
     },
-    [setFavoritosGuardados]
+    [imagenesIDB, setFavoritosGuardados]
   );
 
   const eliminarFavorito = useCallback(
     (id) => {
-      const resultado = setFavoritosGuardados((anteriores) =>
-        Array.isArray(anteriores)
+      const favoritoObjetivo = Array.isArray(favoritosGuardados)
+        ? favoritosGuardados.find((item) => item?.id === id)
+        : null;
+
+      let listaActualizada = [];
+      const resultado = setFavoritosGuardados((anteriores) => {
+        listaActualizada = Array.isArray(anteriores)
           ? anteriores.filter((favorito) => favorito.id !== id)
-          : []
-      );
+          : [];
+        return listaActualizada;
+      });
 
       if (resultado && !resultado.ok) {
         setErrorAlmacenamiento(resultado.error);
@@ -533,11 +689,23 @@ function App() {
         return resultado;
       }
 
+      if (estaDisponibleIDB()) {
+        guardarColeccionIDB('nutriscan_favoritos', listaActualizada);
+        if (favoritoObjetivo?.imagenId) {
+          eliminarImagenIDB(favoritoObjetivo.imagenId);
+          setImagenesIDB((prev) => {
+            const copia = { ...prev };
+            delete copia[favoritoObjetivo.imagenId];
+            return copia;
+          });
+        }
+      }
+
       setErrorAlmacenamiento('');
       mostrarAviso('exito', 'Plato eliminado de favoritos.');
       return { ok: true };
     },
-    [setFavoritosGuardados]
+    [favoritosGuardados, setFavoritosGuardados]
   );
 
   const guardarPeso = useCallback(
@@ -750,6 +918,10 @@ function App() {
     recargarHidratacion();
     setFecha(obtenerFechaLocalISO());
 
+    obtenerTodasImagenesIDB().then((mapa) => {
+      setImagenesIDB(mapa || {});
+    });
+
     try {
       setPerfilConfigurado(Boolean(window.localStorage.getItem('nutriscan_perfil')));
     } catch {
@@ -767,13 +939,11 @@ function App() {
     <div className="min-h-screen bg-slate-50">
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="contenedor-app flex min-h-16 items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-marca-600 text-white shadow-sm">
-            <Leaf size={22} strokeWidth={2.2} aria-hidden="true" />
-          </div>
+          <NutrEvoLogo className="h-11 w-11 shrink-0 rounded-2xl shadow-sm" />
 
           <div className="min-w-0">
             <p className="truncate text-lg font-bold tracking-tight text-slate-900">
-              NutriScan
+              Nutrevo
             </p>
             <p className="truncate text-xs text-slate-500">Calorías y macros con IA</p>
           </div>

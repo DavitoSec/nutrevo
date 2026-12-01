@@ -99,7 +99,7 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
                 <code className="rounded bg-white px-1 py-0.5 text-[11px]">AIza...</code>.
               </li>
               <li>
-                Pégala en NutriScan con la opción <strong>Gemini (recomendada)</strong> y pulsa{' '}
+                Pégala en Nutrevo con la opción <strong>Gemini (recomendada)</strong> y pulsa{' '}
                 <strong>Guardar IA</strong>.
               </li>
             </ol>
@@ -155,7 +155,7 @@ function ApiKeyHelpModal({ abierto, enfoque = 'gemini', onCerrar }) {
               <li>
                 Copia tu clave{' '}
                 <code className="rounded bg-white px-1 py-0.5 text-[11px]">sk-or-v1-...</code> y
-                pégala en NutriScan bajo la opción <strong>Gratis</strong>.
+                pégala en Nutrevo bajo la opción <strong>Gratis</strong>.
               </li>
             </ol>
 

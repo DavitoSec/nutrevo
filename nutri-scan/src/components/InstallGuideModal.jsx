@@ -28,7 +28,7 @@ const PASOS_CHROME_ESTANDAR = [
     numero: 3,
     titulo: 'Confirma en "Instalar"',
     detalle:
-      'NutriScan aparecerá como una app más y abrirá en pantalla completa.',
+      'Nutrevo aparecerá como una app más y abrirá en pantalla completa.',
     Icono: Download,
   },
 ];
@@ -162,7 +162,7 @@ function InstallGuideModal({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-marca-600">
-                Instala NutriScan
+                Instala Nutrevo
               </p>
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                 Navegador: {infoNavegador?.etiqueta || 'Web'}
@@ -223,7 +223,7 @@ function InstallGuideModal({
           {detectado === NAVEGADORES_PWA.OTRO ? (
             <p className="rounded-2xl bg-slate-50 px-3 py-2 text-[11px] leading-4 text-slate-600">
               Estás usando otro navegador. Puedes seguir los pasos equivalentes
-              de Chrome o abrir NutriScan en Chrome o Safari para instalarla.
+              de Chrome o abrir Nutrevo en Chrome o Safari para instalarla.
             </p>
           ) : null}
 
@@ -237,7 +237,7 @@ function InstallGuideModal({
               <Download size={18} aria-hidden="true" />
               {instalando
                 ? 'Abriendo instalador…'
-                : 'Instalar NutriScan ahora'}
+                : 'Instalar Nutrevo ahora'}
             </button>
           ) : null}
 
@@ -246,8 +246,8 @@ function InstallGuideModal({
               src={imagenGuia}
               alt={
                 esChrome
-                  ? 'Esquema visual de instalación de NutriScan en Google Chrome'
-                  : 'Esquema visual de instalación de NutriScan en Safari'
+                  ? 'Esquema visual de instalación de Nutrevo en Google Chrome'
+                  : 'Esquema visual de instalación de Nutrevo en Safari'
               }
               className="block w-full"
             />

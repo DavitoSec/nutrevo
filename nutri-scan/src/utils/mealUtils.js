@@ -113,6 +113,10 @@ export function normalizarComida(comida = {}) {
     creadoEn: fechaValida.toISOString(),
   };
 
+  if (typeof comida.imagenId === 'string' && comida.imagenId.trim()) {
+    base.imagenId = comida.imagenId.trim();
+  }
+
   if (Array.isArray(comida.ingredientes) && comida.ingredientes.length > 0) {
     base.ingredientes = normalizarListaIngredientes(comida.ingredientes);
   }
@@ -587,6 +591,86 @@ export function consolidarReceta(elementos = [], opciones = {}) {
   };
 }
 
+/**
+ * Extrae el Base64 de un registro (comida, receta o favorito) para guardarlo en
+ * IndexedDB y deja solo la referencia `imagenId` en localStorage.
+ *
+ * @param {object} registro
+ * @param {{ prefijo?: string, forzarNuevoId?: boolean }} [opciones]
+ */
+export function aligerarRegistroConImagen(registro = {}, opciones = {}) {
+  if (!registro || typeof registro !== 'object') {
+    return { registroLigero: registro, entradaImagen: null };
+  }
+
+  const prefijo = String(opciones.prefijo || 'img').trim() || 'img';
+  const tieneDataUrl =
+    typeof registro.imagen === 'string' &&
+    registro.imagen.startsWith('data:image/');
+
+  if (!tieneDataUrl) {
+    return {
+      registroLigero: registro,
+      entradaImagen: null,
+    };
+  }
+
+  const idBase =
+    typeof registro.id === 'string' && registro.id.trim()
+      ? registro.id.trim()
+      : crearIdComida();
+  const imagenId =
+    !opciones.forzarNuevoId &&
+    typeof registro.imagenId === 'string' &&
+    registro.imagenId.trim()
+      ? registro.imagenId.trim()
+      : `${prefijo}_${idBase}`;
+
+  return {
+    registroLigero: {
+      ...registro,
+      imagen: null,
+      imagenId,
+    },
+    entradaImagen: {
+      id: imagenId,
+      dataUrl: registro.imagen,
+    },
+  };
+}
+
+/**
+ * Rehidrata un registro usando su `imagen` en línea o su referencia `imagenId`
+ * en el mapa cargado desde IndexedDB.
+ *
+ * @param {object} registro
+ * @param {Record<string, string>} mapaImagenes
+ */
+export function rehidratarRegistroConImagen(registro, mapaImagenes = {}) {
+  if (!registro || typeof registro !== 'object') return registro;
+
+  if (
+    typeof registro.imagen === 'string' &&
+    registro.imagen.startsWith('data:image/')
+  ) {
+    return registro;
+  }
+
+  const imagenId =
+    typeof registro.imagenId === 'string' ? registro.imagenId.trim() : '';
+  if (!imagenId) return registro;
+
+  const dataUrl = mapaImagenes?.[imagenId];
+  if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+    return {
+      ...registro,
+      imagen: dataUrl,
+    };
+  }
+
+  return registro;
+}
+
 export default {
   TOMAS_COMIDA,
   obtenerTomaPorHora,
@@ -601,6 +685,8 @@ export default {
   resolverIngredientesDesdeBD,
   proponerNombreReceta,
   consolidarReceta,
+  aligerarRegistroConImagen,
+  rehidratarRegistroConImagen,
   calcularTotalesComidas,
   calcularNutrientesPorGramos,
   ordenarComidasPorHora,

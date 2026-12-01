@@ -10,18 +10,28 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  aligerarRegistroConImagen,
   normalizarComida,
   normalizarFavorito,
+  rehidratarRegistroConImagen,
 } from '../utils/mealUtils.js';
 import { ordenarPesosCronologico } from '../utils/progressUtils.js';
 import {
   fusionarHistorialHidratacion,
   normalizarHistorialHidratacion,
 } from '../utils/hydrationCalc.js';
+import {
+  estaDisponibleIDB,
+  guardarColeccionIDB,
+  guardarImagenesLoteIDB,
+  limpiarImagenesHuerfanasIDB,
+  obtenerTodasImagenesIDB,
+} from '../services/indexedDbService.js';
 
 export const PREFIJO_CLAVES = 'nutriscan_';
 export const VERSION_RESPALDO = 1;
-export const NOMBRE_APP_RESPALDO = 'NutriScan';
+export const NOMBRE_APP_RESPALDO = 'Nutrevo';
+const APPS_RESPALDO_COMPATIBLES = new Set(['Nutrevo', 'NutrEvo', 'NutriScan']);
 export const TAMANIO_MAXIMO_RESPALDO = 8 * 1024 * 1024;
 export const UMBRAL_AVISO_IMAGEN_BYTES = 280 * 1024;
 export const TOPE_ESTRICTO_IMAGEN_BYTES = 1024 * 1024;
@@ -304,16 +314,69 @@ export function generarNombreRespaldo(fecha = new Date()) {
   const mes = String(fecha.getMonth() + 1).padStart(2, '0');
   const dia = String(fecha.getDate()).padStart(2, '0');
 
-  return `nutriscan-respaldo-${anio}-${mes}-${dia}.json`;
+  return `nutrevo-respaldo-${anio}-${mes}-${dia}.json`;
 }
 
 /**
- * Descarga un respaldo .json en el navegador.
- *
- * @returns {{ ok: boolean, nombreArchivo?: string, totalClaves?: number, mensaje?: string, error?: string }}
+ * Crea el respaldo completo en formato .json rehidratando en cada comida y
+ * favorito las fotografías almacenadas en IndexedDB. Nunca exporta API keys.
  */
-export function descargarRespaldo() {
-  const resultado = crearRespaldo();
+export async function crearRespaldoCompleto() {
+  const base = crearRespaldo();
+  if (!base.ok) return base;
+
+  const mapaImagenes = estaDisponibleIDB()
+    ? await obtenerTodasImagenesIDB()
+    : {};
+
+  try {
+    const datos = { ...base.respaldo.datos };
+
+    if (datos.nutriscan_comidas) {
+      const listaComidas = parsearJsonSeguro(datos.nutriscan_comidas, []);
+      if (Array.isArray(listaComidas)) {
+        const rehidratadas = listaComidas.map((item) => {
+          const conFoto = rehidratarRegistroConImagen(item, mapaImagenes);
+          const { imagenId, ...limpia } = conFoto || {};
+          return limpia;
+        });
+        datos.nutriscan_comidas = JSON.stringify(rehidratadas);
+      }
+    }
+
+    if (datos.nutriscan_favoritos) {
+      const listaFavs = parsearJsonSeguro(datos.nutriscan_favoritos, []);
+      if (Array.isArray(listaFavs)) {
+        const rehidratados = listaFavs.map((item) => {
+          const conFoto = rehidratarRegistroConImagen(item, mapaImagenes);
+          const { imagenId, ...limpia } = conFoto || {};
+          return limpia;
+        });
+        datos.nutriscan_favoritos = JSON.stringify(rehidratados);
+      }
+    }
+
+    return {
+      ok: true,
+      respaldo: {
+        ...base.respaldo,
+        datos,
+      },
+      totalClaves: Object.keys(datos).length,
+    };
+  } catch (error) {
+    console.warn('No se pudieron rehidratar las imágenes del respaldo.', error);
+    return base;
+  }
+}
+
+/**
+ * Descarga un respaldo .json en el navegador (incluyendo fotos desde IndexedDB).
+ *
+ * @returns {Promise<{ ok: boolean, nombreArchivo?: string, totalClaves?: number, mensaje?: string, error?: string }>}
+ */
+export async function descargarRespaldo() {
+  const resultado = await crearRespaldoCompleto();
   if (!resultado.ok) return resultado;
 
   if (typeof document === 'undefined' || typeof URL === 'undefined') {
@@ -361,8 +424,8 @@ export function validarRespaldo(respaldo) {
     return { ok: false, error: 'El archivo no contiene un respaldo válido.' };
   }
 
-  if (respaldo.app !== NOMBRE_APP_RESPALDO) {
-    return { ok: false, error: 'El archivo no es un respaldo de NutriScan.' };
+  if (!APPS_RESPALDO_COMPATIBLES.has(respaldo.app)) {
+    return { ok: false, error: 'El archivo no es un respaldo de Nutrevo.' };
   }
 
   if (!Number.isInteger(respaldo.version) || respaldo.version < 1) {
@@ -372,7 +435,7 @@ export function validarRespaldo(respaldo) {
   if (respaldo.version > VERSION_RESPALDO) {
     return {
       ok: false,
-      error: 'El respaldo pertenece a una versión más reciente de NutriScan.',
+      error: 'El respaldo pertenece a una versión más reciente de Nutrevo.',
     };
   }
 
@@ -416,7 +479,7 @@ export function validarRespaldo(respaldo) {
   if (Object.keys(datos).length === 0) {
     return {
       ok: false,
-      error: 'El respaldo no contiene datos compatibles con NutriScan.',
+      error: 'El respaldo no contiene datos compatibles con Nutrevo.',
     };
   }
 
@@ -695,6 +758,13 @@ export async function importarRespaldo(entrada, opciones = {}) {
   let omitidos = validacion.omitidos;
   let imagenesOmitidas = 0;
 
+  const idbDisponible = estaDisponibleIDB();
+  const mapaImagenesPrevias =
+    idbDisponible && !reemplazar ? await obtenerTodasImagenesIDB() : {};
+  const imagenesParaIDB = [];
+  const idsImagenesActivas = new Set();
+  const coleccionesParaIDB = [];
+
   try {
     if (reemplazar) {
       const clavesActuales = [];
@@ -715,16 +785,39 @@ export async function importarRespaldo(entrada, opciones = {}) {
       }
     }
 
+    const procesarListaConFotos = (listaValidada, prefijo) => {
+      if (!idbDisponible) return listaValidada;
+
+      return listaValidada.map((item) => {
+        const { registroLigero, entradaImagen } = aligerarRegistroConImagen(
+          item,
+          { prefijo }
+        );
+        if (entradaImagen) {
+          imagenesParaIDB.push(entradaImagen);
+          idsImagenesActivas.add(entradaImagen.id);
+        } else if (registroLigero?.imagenId) {
+          idsImagenesActivas.add(registroLigero.imagenId);
+        }
+        return registroLigero;
+      });
+    };
+
     for (const [clave, valor] of Object.entries(validacion.datos)) {
       let serializado;
 
       if (clave === 'nutriscan_favoritos') {
         const importadosFavs = parsearJsonSeguro(valor, []);
-        const existentesFavs = reemplazar
+        const existentesRaw = reemplazar
           ? []
           : parsearJsonSeguro(window.localStorage.getItem(clave), []);
+        const existentesFavs = Array.isArray(existentesRaw)
+          ? existentesRaw.map((item) =>
+              rehidratarRegistroConImagen(item, mapaImagenesPrevias)
+            )
+          : [];
         const combinados = [
-          ...(Array.isArray(existentesFavs) ? existentesFavs : []),
+          ...existentesFavs,
           ...(Array.isArray(importadosFavs) ? importadosFavs : []),
         ];
         const resultadoFavs = validarListaFavoritos(
@@ -732,14 +825,21 @@ export async function importarRespaldo(entrada, opciones = {}) {
           omitirImagenesPesadas
         );
         imagenesOmitidas += resultadoFavs.imagenesOmitidas;
-        serializado = JSON.stringify(resultadoFavs.lista);
+        const listaFinal = procesarListaConFotos(resultadoFavs.lista, 'fav');
+        coleccionesParaIDB.push({ clave, valor: listaFinal });
+        serializado = JSON.stringify(listaFinal);
       } else if (clave === 'nutriscan_comidas') {
         const importadasComidas = parsearJsonSeguro(valor, []);
-        const existentesComidas = reemplazar
+        const existentesRaw = reemplazar
           ? []
           : parsearJsonSeguro(window.localStorage.getItem(clave), []);
+        const existentesComidas = Array.isArray(existentesRaw)
+          ? existentesRaw.map((item) =>
+              rehidratarRegistroConImagen(item, mapaImagenesPrevias)
+            )
+          : [];
         const combinadas = [
-          ...(Array.isArray(existentesComidas) ? existentesComidas : []),
+          ...existentesComidas,
           ...(Array.isArray(importadasComidas) ? importadasComidas : []),
         ];
         const resultadoComidas = validarListaComidas(
@@ -747,7 +847,12 @@ export async function importarRespaldo(entrada, opciones = {}) {
           omitirImagenesPesadas
         );
         imagenesOmitidas += resultadoComidas.imagenesOmitidas;
-        serializado = JSON.stringify(resultadoComidas.lista);
+        const listaFinal = procesarListaConFotos(
+          resultadoComidas.lista,
+          'comida'
+        );
+        coleccionesParaIDB.push({ clave, valor: listaFinal });
+        serializado = JSON.stringify(listaFinal);
       } else if (clave === 'nutriscan_pesos' && !reemplazar) {
         const importadosPesos = parsearJsonSeguro(valor, []);
         const existentesPesos = parsearJsonSeguro(
@@ -758,6 +863,7 @@ export async function importarRespaldo(entrada, opciones = {}) {
           ...(Array.isArray(existentesPesos) ? existentesPesos : []),
           ...(Array.isArray(importadosPesos) ? importadosPesos : []),
         ]);
+        coleccionesParaIDB.push({ clave, valor: combinadosPesos });
         serializado = JSON.stringify(combinadosPesos);
       } else if (clave === 'nutriscan_hidratacion') {
         const importadaHidratacion = parsearJsonSeguro(valor, {});
@@ -770,6 +876,7 @@ export async function importarRespaldo(entrada, opciones = {}) {
               existenteHidratacion,
               importadaHidratacion
             );
+        coleccionesParaIDB.push({ clave, valor: combinadaHidratacion });
         serializado = JSON.stringify(combinadaHidratacion);
       } else {
         serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
@@ -780,8 +887,41 @@ export async function importarRespaldo(entrada, opciones = {}) {
         continue;
       }
 
+      if (
+        idbDisponible &&
+        imagenesParaIDB.length > 0 &&
+        (clave === 'nutriscan_favoritos' || clave === 'nutriscan_comidas')
+      ) {
+        const loteActual = imagenesParaIDB.splice(0, imagenesParaIDB.length);
+        const resImgs = await guardarImagenesLoteIDB(loteActual);
+
+        // Si IndexedDB falla, rehidratamos antes de escribir en localStorage para no perder fotos.
+        if (!resImgs.ok) {
+          const mapaFallback = { ...mapaImagenesPrevias };
+          for (const img of loteActual) {
+            mapaFallback[img.id] = img.dataUrl;
+          }
+          const listaFallback = parsearJsonSeguro(serializado, []).map((item) =>
+            rehidratarRegistroConImagen(item, mapaFallback)
+          );
+          serializado = JSON.stringify(listaFallback);
+        }
+      }
+
       window.localStorage.setItem(clave, serializado);
       importados += 1;
+    }
+
+    if (idbDisponible) {
+      if (imagenesParaIDB.length > 0) {
+        await guardarImagenesLoteIDB(imagenesParaIDB);
+      }
+      for (const col of coleccionesParaIDB) {
+        await guardarColeccionIDB(col.clave, col.valor);
+      }
+      if (reemplazar) {
+        await limpiarImagenesHuerfanasIDB(idsImagenesActivas);
+      }
     }
   } catch (error) {
     console.warn('No se pudo completar la importación del respaldo.', error);
@@ -827,6 +967,110 @@ export async function importarRespaldo(entrada, opciones = {}) {
       ? `Se importaron ${importados} ${importados === 1 ? 'grupo de datos' : 'grupos de datos'} y se reemplazó la información anterior.`
       : `Se importaron ${importados} ${importados === 1 ? 'grupo de datos' : 'grupos de datos'} y se conservaron y fusionaron los datos existentes.`,
     ...(advertencia ? { advertencia } : {}),
+  };
+}
+
+/**
+ * Migra automáticamente cualquier imagen Base64 incrustada en localStorage hacia
+ * IndexedDB y aligera los objetos de localStorage conservando `imagenId`.
+ * También sincroniza las colecciones principales en IndexedDB.
+ *
+ * @param {IDBFactory} [customIDB]
+ * @returns {Promise<{
+ *   ok: boolean,
+ *   migradas: number,
+ *   mapaImagenes: Record<string, string>,
+ *   comidasActualizadas: boolean,
+ *   favoritosActualizados: boolean,
+ *   borradorActualizado: boolean
+ * }>}
+ */
+export async function migrarAlmacenamientoAIDB(customIDB) {
+  if (!esNavegador() || !estaDisponibleIDB(customIDB)) {
+    return {
+      ok: false,
+      migradas: 0,
+      mapaImagenes: {},
+      comidasActualizadas: false,
+      favoritosActualizados: false,
+      borradorActualizado: false,
+    };
+  }
+
+  const loteImagenes = [];
+  const prepararColeccion = (clave, prefijo) => {
+    const crudo = parsearJsonSeguro(window.localStorage.getItem(clave), null);
+    if (!Array.isArray(crudo)) return { modificada: false, lista: null };
+
+    let modificada = false;
+    const ligera = crudo.map((item) => {
+      const { registroLigero, entradaImagen } = aligerarRegistroConImagen(
+        item,
+        { prefijo }
+      );
+      if (entradaImagen) {
+        loteImagenes.push(entradaImagen);
+        modificada = true;
+      }
+      return registroLigero;
+    });
+
+    return { modificada, lista: ligera };
+  };
+
+  const resComidas = prepararColeccion('nutriscan_comidas', 'comida');
+  const resFavs = prepararColeccion('nutriscan_favoritos', 'fav');
+
+  let migradas = 0;
+  let comidasActualizadas = false;
+  let favoritosActualizados = false;
+
+  if (loteImagenes.length > 0) {
+    const guardado = await guardarImagenesLoteIDB(loteImagenes, customIDB);
+    if (guardado.ok) {
+      migradas = loteImagenes.length;
+      try {
+        if (resComidas.modificada && resComidas.lista) {
+          window.localStorage.setItem(
+            'nutriscan_comidas',
+            JSON.stringify(resComidas.lista)
+          );
+          comidasActualizadas = true;
+        }
+        if (resFavs.modificada && resFavs.lista) {
+          window.localStorage.setItem(
+            'nutriscan_favoritos',
+            JSON.stringify(resFavs.lista)
+          );
+          favoritosActualizados = true;
+        }
+      } catch (error) {
+        console.warn('No se pudo actualizar localStorage tras migrar imágenes.', error);
+      }
+    }
+  }
+
+  // Sincroniza las colecciones principales en el almacén `colecciones` de IDB.
+  const clavesColeccion = [
+    'nutriscan_comidas',
+    'nutriscan_favoritos',
+    'nutriscan_pesos',
+    'nutriscan_hidratacion',
+  ];
+  for (const clave of clavesColeccion) {
+    const val = parsearJsonSeguro(window.localStorage.getItem(clave), null);
+    if (val !== null) {
+      await guardarColeccionIDB(clave, val, customIDB);
+    }
+  }
+
+  const mapaImagenes = await obtenerTodasImagenesIDB(customIDB);
+  return {
+    ok: true,
+    migradas,
+    mapaImagenes,
+    comidasActualizadas,
+    favoritosActualizados,
   };
 }
 

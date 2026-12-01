@@ -47,7 +47,7 @@ export function obtenerEstadoNotificaciones() {
       esIOS,
       requierePWAiOS,
       mensajeEstado: requierePWAiOS
-        ? 'En iPhone o iPad (iOS), añade primero NutriScan a tu pantalla de inicio (Compartir → Añadir a pantalla de inicio) para activar las notificaciones web. Mientras tanto verás avisos dentro de la app.'
+        ? 'En iPhone o iPad (iOS), añade primero Nutrevo a tu pantalla de inicio (Compartir → Añadir a pantalla de inicio) para activar las notificaciones web. Mientras tanto verás avisos dentro de la app.'
         : 'Este navegador no admite notificaciones del sistema; seguirás viendo los recordatorios dentro de la app.',
     };
   }

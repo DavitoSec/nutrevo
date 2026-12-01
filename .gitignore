@@ -1,0 +1,23 @@
+# Dependencias y compilación
+node_modules/
+dist/
+dist-ssr/
+
+# Variables de entorno locales (nunca subir claves privadas)
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+*.local
+
+# Respaldos personales exportados desde la app
+*respaldo*.json
+nutrevo-respaldo-*.json
+nutriscan-respaldo-*.json
+
+# Logs y archivos temporales del sistema/editor
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

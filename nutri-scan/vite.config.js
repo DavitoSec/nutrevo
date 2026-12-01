@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Configuración base de Vite para NutriScan.
+// Configuración base de Vite para Nutrevo.
 // Se expone el servidor en la red local para poder probar la PWA desde el móvil.
 export default defineConfig({
   base: './',

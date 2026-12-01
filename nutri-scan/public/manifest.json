@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "NutriScan",
-  "short_name": "NutriScan",
+  "name": "Nutrevo",
+  "short_name": "Nutrevo",
   "description": "Registro personal de calorías y macronutrientes mediante fotos de comidas analizadas con IA.",
   "lang": "es",
   "dir": "ltr",

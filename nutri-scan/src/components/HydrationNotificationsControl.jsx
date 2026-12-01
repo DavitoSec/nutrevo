@@ -104,7 +104,7 @@ function HydrationNotificationsControl({
           </div>
           <p className="mt-1 text-[11px] leading-4 text-slate-600">
             {permisoConcedido && !notificacionesActivas
-              ? 'El navegador tiene permiso concedido, pero pausaste los avisos en NutriScan.'
+              ? 'El navegador tiene permiso concedido, pero pausaste los avisos en Nutrevo.'
               : estadoNotif.mensajeEstado}
           </p>
         </div>

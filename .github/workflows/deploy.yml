@@ -1,4 +1,4 @@
-name: Desplegar NutriScan en GitHub Pages
+name: Desplegar Nutrevo en GitHub Pages
 
 on:
   push:

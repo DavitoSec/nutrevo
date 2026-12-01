@@ -6,11 +6,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Droplets,
-  Leaf,
   PlusCircle,
   UserRound,
   X,
 } from 'lucide-react';
+import NutrEvoLogo from './NutrEvoLogo';
 
 const PASOS_TUTORIAL = [
   {
@@ -173,12 +173,10 @@ function AppTourModal({ abierto, onCompletar, onSaltar }) {
       >
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-marca-600 text-white">
-              <Leaf size={18} aria-hidden="true" />
-            </span>
+            <NutrEvoLogo className="h-10 w-10 shrink-0 rounded-2xl" />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-marca-600">
-                Tutorial de NutriScan
+                Tutorial de Nutrevo
               </p>
               <p className="text-xs font-medium text-slate-500">
                 Paso {indice + 1} de {PASOS_TUTORIAL.length}

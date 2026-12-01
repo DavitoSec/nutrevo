@@ -1,9 +1,16 @@
 {
-  "name": "nutri-scan",
+  "name": "nutrevo",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "PWA personal para registrar calorías y macronutrientes mediante análisis de fotos con IA.",
+  "description": "PWA personal mobile-first para registrar calorías, macros, recetas, hidratación y peso con IA en cliente.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DavitoSec/nutrevo.git"
+  },
+  "homepage": "https://davitosec.github.io/nutrevo/",
+  "author": "Diego Villa (DavitoSec)",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

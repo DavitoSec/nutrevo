@@ -769,7 +769,7 @@ function MealScanner({
         <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
         <p>
           La foto se comprime a un máximo de 1024 px y se envía directamente al
-          proveedor de IA con tu clave. NutriScan no guarda la imagen original.
+          proveedor de IA con tu clave. Nutrevo no guarda la imagen original.
         </p>
       </div>
         </>

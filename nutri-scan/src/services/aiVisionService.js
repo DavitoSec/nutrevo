@@ -1,5 +1,5 @@
 /**
- * Servicio de visión artificial de NutriScan.
+ * Servicio de visión artificial de Nutrevo.
  *
  * - Lee la clave desde import.meta.env.VITE_API_KEY y, si no existe, desde
  *   localStorage (nunca se escribe una clave en el código).
@@ -289,45 +289,68 @@ function obtenerClaveAlmacenamientoApiKey({ proveedor, compania } = {}) {
   return `${CLAVES_ALMACENAMIENTO.API_KEY}_gemini`;
 }
 
-function esClaveLegacyCompatible(claveLegacy, proveedor, compania) {
+function resolverDestinoClaveLegacy(claveLegacy) {
   const limpia = String(claveLegacy || '').trim();
-  if (!limpia) return false;
+  if (!limpia) return null;
 
   if (limpia.startsWith('AIza')) {
-    return proveedor === PROVEEDORES_IA.GEMINI;
+    return `${CLAVES_ALMACENAMIENTO.API_KEY}_gemini`;
   }
 
   if (limpia.startsWith('sk-or-')) {
-    return (
-      proveedor === PROVEEDORES_IA.GRATIS ||
-      (proveedor === PROVEEDORES_IA.OTRA && compania === 'meta')
+    const provGuardado = normalizarProveedor(
+      leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR)
     );
+    const compGuardada = normalizarCompania(
+      leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA)
+    );
+    if (provGuardado === PROVEEDORES_IA.OTRA && compGuardada === 'meta') {
+      return `${CLAVES_ALMACENAMIENTO.API_KEY}_otra_meta`;
+    }
+    return `${CLAVES_ALMACENAMIENTO.API_KEY}_gratis`;
   }
 
   if (limpia.startsWith('sk-ant-')) {
-    return proveedor === PROVEEDORES_IA.OTRA && compania === 'claude';
+    return `${CLAVES_ALMACENAMIENTO.API_KEY}_otra_claude`;
   }
 
-  const proveedorGuardado = normalizarProveedor(
+  const provGuardado = normalizarProveedor(
     leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR)
   );
-  return proveedorGuardado === proveedor;
+  const compGuardada = normalizarCompania(
+    leerAlmacen(CLAVES_ALMACENAMIENTO.COMPANIA)
+  );
+  return obtenerClaveAlmacenamientoApiKey({
+    proveedor: provGuardado,
+    compania: compGuardada,
+  });
+}
+
+function migrarClaveLegacySiExiste() {
+  if (!esNavegador()) return;
+
+  const legacy = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
+  if (!legacy) return;
+
+  const destino = resolverDestinoClaveLegacy(legacy);
+  if (!destino) return;
+
+  if (!leerAlmacen(destino).trim()) {
+    const res = escribirAlmacen(destino, legacy);
+    if (!res.ok) return;
+  }
+
+  eliminarAlmacen(CLAVES_ALMACENAMIENTO.API_KEY);
 }
 
 function leerClaveLocalParaProveedor(proveedor, compania) {
+  migrarClaveLegacySiExiste();
+
   const claveEspecifica = obtenerClaveAlmacenamientoApiKey({
     proveedor,
     compania,
   });
-  const directa = leerAlmacen(claveEspecifica).trim();
-  if (directa) return directa;
-
-  const legacy = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
-  if (esClaveLegacyCompatible(legacy, proveedor, compania)) {
-    return legacy;
-  }
-
-  return '';
+  return leerAlmacen(claveEspecifica).trim();
 }
 
 /**
@@ -367,6 +390,9 @@ export function guardarApiKey(apiKey, opciones = {}) {
     return { ok: false, error: 'El almacenamiento local no está disponible.' };
   }
 
+  // Migra antes de guardar para no perder ni sobreescribir una clave heredada.
+  migrarClaveLegacySiExiste();
+
   const proveedor = normalizarProveedor(
     opciones.proveedor ||
       leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
@@ -401,6 +427,8 @@ export function guardarApiKey(apiKey, opciones = {}) {
  * @returns {boolean}
  */
 export function eliminarApiKey(opciones = {}) {
+  migrarClaveLegacySiExiste();
+
   const proveedor = normalizarProveedor(
     opciones.proveedor ||
       leerAlmacen(CLAVES_ALMACENAMIENTO.PROVEEDOR) ||
@@ -414,13 +442,35 @@ export function eliminarApiKey(opciones = {}) {
     compania,
   });
 
-  const okEspecifica = eliminarAlmacen(claveDestino);
-  const legacy = leerAlmacen(CLAVES_ALMACENAMIENTO.API_KEY).trim();
-  if (legacy && esClaveLegacyCompatible(legacy, proveedor, compania)) {
-    eliminarAlmacen(CLAVES_ALMACENAMIENTO.API_KEY);
+  return eliminarAlmacen(claveDestino);
+}
+
+/**
+ * Devuelve un resumen booleano (sin exponer secretos) de qué proveedores y
+ * compañías tienen una clave guardada localmente en este dispositivo.
+ */
+export function obtenerResumenClavesGuardadas() {
+  migrarClaveLegacySiExiste();
+
+  const gemini = Boolean(leerClaveLocalParaProveedor(PROVEEDORES_IA.GEMINI));
+  const gratis = Boolean(leerClaveLocalParaProveedor(PROVEEDORES_IA.GRATIS));
+  const otra = {};
+  let algunaOtra = false;
+
+  for (const idCompania of Object.keys(COMPANIAS_OTRA)) {
+    const tiene = Boolean(
+      leerClaveLocalParaProveedor(PROVEEDORES_IA.OTRA, idCompania)
+    );
+    otra[idCompania] = tiene;
+    if (tiene) algunaOtra = true;
   }
 
-  return okEspecifica;
+  return {
+    gemini,
+    gratis,
+    otra,
+    algunaOtra,
+  };
 }
 
 /**
@@ -784,7 +834,7 @@ async function llamarOpenAICompatible({
   };
 
   if (esOpenRouter) {
-    headers['X-Title'] = 'NutriScan';
+    headers['X-Title'] = 'Nutrevo';
     if (typeof window !== 'undefined' && window.location?.origin) {
       headers['HTTP-Referer'] = window.location.origin;
     }

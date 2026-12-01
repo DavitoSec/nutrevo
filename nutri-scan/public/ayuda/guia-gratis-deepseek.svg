@@ -13,14 +13,14 @@
   <text x="464" y="113" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#ffffff">1. + Create Key</text>
 
   <rect x="42" y="142" width="556" height="72" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3" />
-  <text x="58" y="166" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#334155">2. Asigna un nombre (ej. "NutriScan") y copia la clave generada:</text>
+  <text x="58" y="166" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#334155">2. Asigna un nombre (ej. "Nutrevo") y copia la clave generada:</text>
   <rect x="58" y="178" width="386" height="24" rx="6" fill="#ffffff" stroke="#cbd5e1" />
   <text x="68" y="194" font-family="monospace" font-size="11" fill="#0f172a">sk-or-v1-••••••••••••••••••••</text>
   <rect x="456" y="178" width="124" height="24" rx="6" fill="#0f172a" />
   <text x="496" y="194" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#ffffff">Copiar</text>
 
   <rect x="42" y="230" width="556" height="90" rx="12" fill="#eef2ff" stroke="#c7d2fe" />
-  <text x="58" y="254" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#312e81">3. Pégala en NutriScan → Perfil → IA</text>
+  <text x="58" y="254" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#312e81">3. Pégala en Nutrevo → Perfil → IA</text>
   <text x="58" y="275" font-family="system-ui, sans-serif" font-size="11" fill="#3730a3">• Opción: Gratis · Modelo: OpenRouter Free (visión automática)</text>
   <text x="58" y="294" font-family="system-ui, sans-serif" font-size="11" fill="#3730a3">• Nota: si un modelo gratuito no admite visión en ese momento, usa Gemini o entrada manual.</text>
 </svg>
