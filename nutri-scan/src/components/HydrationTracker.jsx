@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Bell,
-  BellOff,
   BellRing,
   CheckCircle2,
   Clock,
@@ -14,15 +12,12 @@ import {
   Settings2,
   Sun,
 } from 'lucide-react';
+import HydrationNotificationsControl from './HydrationNotificationsControl';
 import {
+  construirTextoNotificacionHito,
   formatearAguaLitros,
   formatearAguaMl,
 } from '../utils/hydrationCalc';
-import {
-  mostrarNotificacionHidratacion,
-  obtenerEstadoNotificaciones,
-  solicitarPermisoNotificaciones,
-} from '../services/hydrationNotificationService';
 
 const BOTONES_RAPIDOS = [
   { ml: 250, etiqueta: '+250 ml' },
@@ -57,11 +52,6 @@ function HydrationTracker({
   );
   const [horaDormir, setHoraDormir] = useState(perfil?.horaDormir || '00:00');
   const [mensajeHorario, setMensajeHorario] = useState('');
-
-  const [estadoNotif, setEstadoNotif] = useState(() =>
-    obtenerEstadoNotificaciones()
-  );
-  const [feedbackNotif, setFeedbackNotif] = useState('');
 
   useEffect(() => {
     setHoraDespertar(perfil?.horaDespertar || '09:00');
@@ -145,62 +135,32 @@ function HydrationTracker({
     setMensajeHorario('Horario de sueño e hitos actualizados.');
   };
 
-  const activarNotificaciones = async () => {
-    setFeedbackNotif('');
-    const resultado = await solicitarPermisoNotificaciones();
-    const nuevoEstado = obtenerEstadoNotificaciones();
-    setEstadoNotif(nuevoEstado);
-    setFeedbackNotif(resultado.mensaje);
-
-    if (resultado.ok) {
-      onGuardarHorarioSueno?.({
-        horaDespertar,
-        horaDormir,
-        notificacionesHidratacion: true,
-      });
-    }
-  };
-
-  const probarNotificacion = async () => {
-    setFeedbackNotif('');
-    const proximo =
-      estadoHitos?.hitoEnCursoAtrasado ||
-      estadoHitos?.proximoHito ||
-      estadoHitos?.hitos?.[0];
-
-    const titulo = proximo
-      ? `Prueba · Hito ${proximo.id} (${proximo.hora})`
-      : 'Prueba de notificación · NutriScan';
-    const cuerpo = proximo
-      ? `Objetivo acumulado para este tramo: ${formatearAguaLitros(
-          proximo.metaAcumuladaMl
-        )}. Llevas ${formatearAguaLitros(consumidoMl)}.`
-      : 'Las notificaciones de hidratación funcionan correctamente.';
-
-    const res = await mostrarNotificacionHidratacion({
-      titulo,
-      cuerpo,
-      etiqueta: 'nutriscan-hidratacion-prueba',
+  const cambiarEstadoNotificaciones = (activas) => {
+    onGuardarHorarioSueno?.({
+      horaDespertar,
+      horaDormir,
+      notificacionesHidratacion: Boolean(activas),
     });
-
-    setFeedbackNotif(
-      res.ok
-        ? 'Notificación de prueba enviada.'
-        : res.error || 'No se pudo mostrar la notificación de prueba.'
-    );
   };
 
   const avisoVisual =
     alertaHito ||
     (estadoHitos?.esHoy && estadoHitos?.hitoEnCursoAtrasado
-      ? {
-          hito: estadoHitos.hitoEnCursoAtrasado,
-          texto: `Vas por el tramo ${estadoHitos.hitoEnCursoAtrasado.id} (${estadoHitos.hitoEnCursoAtrasado.hora}): deberías llevar ${formatearAguaLitros(
-            estadoHitos.hitoEnCursoAtrasado.metaAcumuladaMl
-          )} y te faltan ${formatearAguaMl(
-            estadoHitos.hitoEnCursoAtrasado.faltaMl
-          )}.`,
-        }
+      ? (() => {
+          const contenido = construirTextoNotificacionHito(
+            estadoHitos.hitoEnCursoAtrasado,
+            {
+              consumidoMl,
+              totalObjetivoMl: totalMl,
+              sexo: perfil?.sexo,
+            }
+          );
+          return {
+            hito: estadoHitos.hitoEnCursoAtrasado,
+            titulo: contenido.titulo,
+            texto: contenido.cuerpo,
+          };
+        })()
       : null);
 
   return (
@@ -343,7 +303,9 @@ function HydrationTracker({
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">Recordatorio de tramo {avisoVisual.hito?.id}</p>
+              <p className="font-semibold">
+                {avisoVisual.titulo || '💧 ¡Es buen momento para beber agua!'}
+              </p>
               <p className="mt-0.5 leading-5 text-amber-800">{avisoVisual.texto}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
@@ -615,59 +577,18 @@ function HydrationTracker({
           </form>
 
           <div className="border-t border-slate-200 pt-3">
-            <div className="flex items-start gap-2">
-              {estadoNotif.permiso === 'granted' ? (
-                <Bell
-                  size={16}
-                  className="mt-0.5 shrink-0 text-emerald-600"
-                  aria-hidden="true"
-                />
-              ) : (
-                <BellOff
-                  size={16}
-                  className="mt-0.5 shrink-0 text-slate-500"
-                  aria-hidden="true"
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-900">
-                  Notificaciones de tramos (1/4, 1/2, 3/4, 4/4)
-                </p>
-                <p className="mt-1 text-[11px] leading-4 text-slate-600">
-                  {estadoNotif.mensajeEstado}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-2">
-              {estadoNotif.soportado && estadoNotif.permiso !== 'granted' ? (
-                <button
-                  type="button"
-                  onClick={activarNotificaciones}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-sky-600 px-3 text-xs font-semibold text-white transition hover:bg-sky-700"
-                >
-                  <Bell size={15} aria-hidden="true" />
-                  Activar notificaciones
-                </button>
-              ) : null}
-
-              {estadoNotif.permiso === 'granted' ? (
-                <button
-                  type="button"
-                  onClick={probarNotificacion}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-sky-200 bg-white px-3 text-xs font-semibold text-sky-800 transition hover:bg-sky-50"
-                >
-                  <BellRing size={15} aria-hidden="true" />
-                  Probar notificación
-                </button>
-              ) : null}
-            </div>
-
-            {feedbackNotif ? (
-              <p className="mt-2 text-[11px] font-medium text-sky-800">
-                {feedbackNotif}
-              </p>
-            ) : null}
+            <HydrationNotificationsControl
+              notificacionesActivas={Boolean(perfil?.notificacionesHidratacion)}
+              onCambiarEstadoNotificaciones={cambiarEstadoNotificaciones}
+              proximoHito={
+                estadoHitos?.hitoEnCursoAtrasado ||
+                estadoHitos?.proximoHito ||
+                estadoHitos?.hitos?.[0] ||
+                null
+              }
+              consumidoMl={consumidoMl}
+              totalObjetivoMl={totalMl}
+            />
           </div>
         </div>
       ) : null}

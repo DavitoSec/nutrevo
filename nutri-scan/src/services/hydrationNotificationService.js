@@ -153,7 +153,7 @@ export async function mostrarNotificacionHidratacion({
     };
   }
 
-  const tituloFinal = String(titulo || 'Recordatorio de hidratación');
+  const tituloFinal = String(titulo || '💧 ¡Hora de beber agua!');
   const cuerpoFinal = String(cuerpo || '');
 
   try {

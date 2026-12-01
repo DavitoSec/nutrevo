@@ -12,6 +12,16 @@ import Dashboard from './components/Dashboard';
 import MealScanner from './components/MealScanner';
 import ProgressView from './components/ProgressView';
 import ProfileSettings from './components/ProfileSettings';
+import InstallGuideModal from './components/InstallGuideModal';
+import AppTourModal from './components/AppTourModal';
+import {
+  detectarNavegadorPWA,
+  esModoStandalone,
+  leerEstadoGuiaInstalacion,
+  leerEstadoTutorialPWA,
+  marcarGuiaInstalacionVista,
+  marcarTutorialPWAVisto,
+} from './utils/pwaEnv';
 import {
   EVENTO_ERROR_ALMACENAMIENTO,
   useLocalStorage,
@@ -42,6 +52,15 @@ function App() {
   const [fecha, setFecha] = useState(() => obtenerFechaLocalISO());
   const [aviso, setAviso] = useState(null);
   const [errorAlmacenamiento, setErrorAlmacenamiento] = useState('');
+  const [enStandalone] = useState(() => esModoStandalone());
+  const [infoNavegador] = useState(() => detectarNavegadorPWA());
+  const [eventoInstalacion, setEventoInstalacion] = useState(null);
+  const [guiaInstalacionAbierta, setGuiaInstalacionAbierta] = useState(
+    () => !esModoStandalone() && !leerEstadoGuiaInstalacion()
+  );
+  const [tutorialPWAAbierto, setTutorialPWAAbierto] = useState(
+    () => esModoStandalone() && !leerEstadoTutorialPWA()
+  );
   const [perfilConfigurado, setPerfilConfigurado] = useState(() => {
     try {
       return Boolean(window.localStorage.getItem('nutriscan_perfil'));
@@ -204,6 +223,34 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const manejarPromptInstalacion = (evento) => {
+      evento.preventDefault();
+      setEventoInstalacion(evento);
+    };
+
+    const manejarInstalada = () => {
+      setEventoInstalacion(null);
+      marcarGuiaInstalacionVista(true);
+      setGuiaInstalacionAbierta(false);
+      setAviso({
+        tipo: 'exito',
+        texto: 'NutriScan instalada. Ábrela desde tu pantalla de inicio.',
+      });
+    };
+
+    window.addEventListener('beforeinstallprompt', manejarPromptInstalacion);
+    window.addEventListener('appinstalled', manejarInstalada);
+
+    return () => {
+      window.removeEventListener(
+        'beforeinstallprompt',
+        manejarPromptInstalacion
+      );
+      window.removeEventListener('appinstalled', manejarInstalada);
+    };
+  }, []);
+
+  useEffect(() => {
     const actualizarReloj = () => setTickReloj(Date.now());
     const intervalo = window.setInterval(actualizarReloj, 30000);
     const alVolver = () => {
@@ -225,7 +272,11 @@ function App() {
     if (estadoHitosHoy.hitosAlcanzadosIds.length === 0) return;
 
     const hito = estadoHitosHoy.hitoANotificar;
-    const texto = construirTextoNotificacionHito(hito);
+    const texto = construirTextoNotificacionHito(hito, {
+      consumidoMl: diaHidratacionHoy.consumidoMl,
+      totalObjetivoMl: hidratacionMeta.totalMl,
+      sexo: perfil.sexo,
+    });
 
     // Registra inmediatamente los hitos alcanzados hoy en localStorage para no
     // repetir notificaciones molestas durante el mismo día.
@@ -247,15 +298,26 @@ function App() {
 
     setAlertaHitoHidratacion({
       hito,
+      titulo: texto.titulo,
       texto: texto.cuerpo,
     });
 
-    mostrarNotificacionHidratacion({
-      titulo: texto.titulo,
-      cuerpo: texto.cuerpo,
-      etiqueta: `nutriscan-hidratacion-${hoyISO}-${hito.id}`,
-    });
-  }, [estadoHitosHoy, hoyISO, setHidratacionGuardada]);
+    if (perfil.notificacionesHidratacion) {
+      mostrarNotificacionHidratacion({
+        titulo: texto.titulo,
+        cuerpo: texto.cuerpo,
+        etiqueta: `nutriscan-hidratacion-${hoyISO}-${hito.id}`,
+      });
+    }
+  }, [
+    estadoHitosHoy,
+    hoyISO,
+    diaHidratacionHoy.consumidoMl,
+    hidratacionMeta.totalMl,
+    perfil.notificacionesHidratacion,
+    perfil.sexo,
+    setHidratacionGuardada,
+  ]);
 
   const mostrarAviso = (tipo, texto) => setAviso({ tipo, texto });
 
@@ -847,13 +909,66 @@ function App() {
         {vista === 'perfil' ? (
           <ProfileSettings
             perfil={perfil}
+            consumidoAguaHoyMl={diaHidratacionHoy.consumidoMl}
+            enStandalone={enStandalone}
             onGuardarPerfil={guardarPerfil}
             onRespaldoImportado={alImportarRespaldo}
+            onAbrirGuiaInstalacion={() => setGuiaInstalacionAbierta(true)}
+            onAbrirTutorialApp={() => setTutorialPWAAbierto(true)}
           />
         ) : null}
       </main>
 
       <Navbar vista={vista} onCambiarVista={cambiarVista} />
+
+      <InstallGuideModal
+        abierto={guiaInstalacionAbierta && !tutorialPWAAbierto}
+        infoNavegador={infoNavegador}
+        eventoInstalacion={eventoInstalacion}
+        onInstalarDirecto={async () => {
+          if (!eventoInstalacion) return;
+          try {
+            await eventoInstalacion.prompt();
+            const eleccion = await eventoInstalacion.userChoice;
+            if (eleccion?.outcome === 'accepted') {
+              marcarGuiaInstalacionVista(true);
+              setGuiaInstalacionAbierta(false);
+              setEventoInstalacion(null);
+              mostrarAviso(
+                'exito',
+                'Instalación completada. Ábrela desde tu pantalla de inicio.'
+              );
+            }
+          } catch {
+            // El usuario canceló o el navegador no completó el prompt nativo.
+          }
+        }}
+        onYaLaInstale={() => {
+          marcarGuiaInstalacionVista(true);
+          setGuiaInstalacionAbierta(false);
+          mostrarAviso(
+            'exito',
+            'Perfecto. Cuando abras el icono instalado verás el recorrido breve.'
+          );
+        }}
+        onMasTarde={() => setGuiaInstalacionAbierta(false)}
+        onOmitirDefinitivamente={() => {
+          marcarGuiaInstalacionVista(true);
+          setGuiaInstalacionAbierta(false);
+        }}
+      />
+
+      <AppTourModal
+        abierto={tutorialPWAAbierto}
+        onCompletar={() => {
+          marcarTutorialPWAVisto(true);
+          setTutorialPWAAbierto(false);
+        }}
+        onSaltar={() => {
+          marcarTutorialPWAVisto(true);
+          setTutorialPWAAbierto(false);
+        }}
+      />
 
       {aviso ? (
         <div

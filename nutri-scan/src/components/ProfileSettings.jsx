@@ -18,6 +18,7 @@ import {
   Save,
   Scale,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Sun,
   Target,
@@ -28,6 +29,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import ApiKeyHelpModal from './ApiKeyHelpModal';
+import HydrationNotificationsControl from './HydrationNotificationsControl';
 import {
   OBJETIVOS,
   SEXOS,
@@ -152,7 +154,15 @@ function ErrorCampo({ mensaje }) {
   );
 }
 
-function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
+function ProfileSettings({
+  perfil,
+  consumidoAguaHoyMl = 0,
+  enStandalone = false,
+  onGuardarPerfil,
+  onRespaldoImportado,
+  onAbrirGuiaInstalacion,
+  onAbrirTutorialApp,
+}) {
   const [formulario, setFormulario] = useState(() => perfilAFormulario(perfil));
   const [errores, setErrores] = useState({});
   const [mensajePerfil, setMensajePerfil] = useState('');
@@ -1320,6 +1330,21 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
               ))}
             </div>
           </div>
+
+          <div className="mt-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-3">
+            <HydrationNotificationsControl
+              notificacionesActivas={Boolean(perfil.notificacionesHidratacion)}
+              onCambiarEstadoNotificaciones={(activas) =>
+                onGuardarPerfil?.({
+                  ...perfil,
+                  notificacionesHidratacion: Boolean(activas),
+                })
+              }
+              proximoHito={hitosHidratacion.hitos?.[0] || null}
+              consumidoMl={consumidoAguaHoyMl}
+              totalObjetivoMl={planHidratacion.totalMl}
+            />
+          </div>
         </section>
         {Object.keys(errores).length > 0 ? (
           <div
@@ -1840,6 +1865,44 @@ function ProfileSettings({ perfil, onGuardarPerfil, onRespaldoImportado }) {
           La clave de API no se incluye en los respaldos. Al reemplazar, se
           eliminan los datos actuales que no estén en el archivo.
         </p>
+      </section>
+
+      <section className="tarjeta">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+            <Smartphone size={20} aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900">
+              Guía de instalación y tutorial
+            </h2>
+            <p className="mt-0.5 text-xs leading-5 text-slate-500">
+              {enStandalone
+                ? 'Estás usando NutriScan como app instalada. Puedes repasar el tutorial cuando quieras.'
+                : 'Aprende cómo instalar NutriScan en Chrome o Safari o repasa las secciones de la app.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => onAbrirGuiaInstalacion?.()}
+            className="boton-secundario px-3 text-xs"
+          >
+            <Smartphone size={16} aria-hidden="true" />
+            Guía de instalación PWA
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAbrirTutorialApp?.()}
+            className="boton-secundario px-3 text-xs"
+          >
+            <HelpCircle size={16} aria-hidden="true" />
+            Volver a ver tutorial
+          </button>
+        </div>
       </section>
 
       <p className="px-2 pb-2 text-center text-[11px] leading-5 text-slate-400">

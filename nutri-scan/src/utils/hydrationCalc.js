@@ -418,26 +418,117 @@ export function evaluarEstadoHitosHidratacion({
 }
 
 /**
- * Construye el título y cuerpo en español de la notificación de un hito.
+ * Construye un título y mensaje descriptivo, amigable y motivador en español
+ * para la notificación de hidratación de un tramo del día.
  *
  * @param {object} hito
+ * @param {{ consumidoMl?: number, totalObjetivoMl?: number, sexo?: string }} contexto
  * @returns {{ titulo: string, cuerpo: string }}
  */
-export function construirTextoNotificacionHito(hito) {
+export function construirTextoNotificacionHito(hito, contexto = {}) {
+  const totalMl = Math.max(0, aNumero(contexto.totalObjetivoMl, 0));
+  const consumidoMl = Math.max(0, aNumero(contexto.consumidoMl, 0));
+  const adjetivoHidratado =
+    contexto.sexo === SEXOS.MUJER ? 'hidratada' : 'hidratado';
+
   if (!hito) {
     return {
-      titulo: 'Recordatorio de hidratación',
-      cuerpo: 'Es buen momento para beber agua y mantener tu objetivo diario.',
+      titulo: '💧 ¡Hora de beber agua!',
+      cuerpo: `Tómate un respiro y bebe un vaso de agua para mantenerte bien ${adjetivoHidratado} hoy.`,
+    };
+  }
+
+  const metaTexto = formatearAguaLitros(hito.metaAcumuladaMl);
+  const faltaTexto = formatearAguaMl(hito.faltaMl);
+  const objetivoDiarioTexto =
+    totalMl > 0 ? formatearAguaLitros(totalMl) : metaTexto;
+
+  switch (hito.id) {
+    case '1/4':
+      return {
+        titulo: `💧 ¡Empieza el día bien ${adjetivoHidratado}!`,
+        cuerpo: `Ya ha pasado el primer tramo de tu día (${hito.hora}). Bebe ${faltaTexto} para llegar a ${metaTexto} y coger buen ritmo hacia tu meta de ${objetivoDiarioTexto}.`,
+      };
+    case '1/2':
+      return {
+        titulo: '💧 ¡Vas por la mitad del día!',
+        cuerpo: `Un buen vaso de agua ahora te mantendrá con energía. Te faltan ${faltaTexto} para alcanzar los ${metaTexto} recomendados a esta hora (${hito.hora}).`,
+      };
+    case '3/4':
+      return {
+        titulo: '💧 ¡Último empujón con tu agua!',
+        cuerpo: `Entras en la recta final del día (${hito.hora}). Toma ${faltaTexto} para ponerte en ${metaTexto} y llegar cómodo a tu objetivo de ${objetivoDiarioTexto}.`,
+      };
+    case '4/4':
+      return {
+        titulo: '💧 ¡Cierra el día cumpliendo tu meta!',
+        cuerpo: `Estás a solo ${faltaTexto} de completar tus ${objetivoDiarioTexto} diarios (${consumidoMl > 0 ? `llevas ${formatearAguaLitros(consumidoMl)}` : 'aún puedes rematarlo'}). ¡Un último vaso antes de dormir!`,
+      };
+    default:
+      return {
+        titulo: '💧 ¡Hora de beber un vaso de agua!',
+        cuerpo: `Te faltan ${faltaTexto} para alcanzar ${metaTexto} en este tramo del día.`,
+      };
+  }
+}
+
+/**
+ * Construye una notificación de ejemplo realista (idéntica en tono a las
+ * reales) para cuando el usuario pulsa "Probar notificación".
+ *
+ * @param {{ consumidoMl?: number, totalObjetivoMl?: number, proximoHito?: object | null }} datos
+ * @returns {{ titulo: string, cuerpo: string }}
+ */
+export function construirTextoNotificacionEjemplo({
+  consumidoMl = 0,
+  totalObjetivoMl = 2000,
+  proximoHito = null,
+} = {}) {
+  const consumido = Math.max(0, Math.round(aNumero(consumidoMl, 0)));
+  const total = Math.max(AGUA_MINIMA_DIARIA_ML, Math.round(aNumero(totalObjetivoMl, 2000)));
+  const restante = Math.max(0, total - consumido);
+
+  if (consumido >= total) {
+    return {
+      titulo: '💧 ¡Objetivo de hidratación cumplido!',
+      cuerpo: `Así llegarán tus recordatorios para beber agua. Hoy ya llevas ${formatearAguaLitros(
+        consumido
+      )} y has completado tu meta diaria. ¡Buen trabajo!`,
+    };
+  }
+
+  if (proximoHito) {
+    const faltaTramo = Math.max(0, proximoHito.metaAcumuladaMl - consumido);
+    if (faltaTramo > 0) {
+      return {
+        titulo: '💧 ¡Hora de hidratarte!',
+        cuerpo: `Llevas ${formatearAguaLitros(
+          consumido
+        )} de ${formatearAguaLitros(total)}. Tómate un vaso de agua: te faltan ${formatearAguaMl(
+          faltaTramo
+        )} para el objetivo de las ${proximoHito.hora} (${formatearAguaLitros(
+          proximoHito.metaAcumuladaMl
+        )}).`,
+      };
+    }
+
+    return {
+      titulo: '💧 ¡Vas genial con tu hidratación!',
+      cuerpo: `Ya llevas ${formatearAguaLitros(
+        consumido
+      )} y vas por delante del tramo de las ${proximoHito.hora}. Sigue así para completar tus ${formatearAguaLitros(
+        total
+      )} diarios.`,
     };
   }
 
   return {
-    titulo: `Hidratación · Hito ${hito.id} (${hito.hora})`,
-    cuerpo: `Deberías llevar ${formatearAguaLitros(
-      hito.metaAcumuladaMl
-    )} (${formatearAguaMl(hito.metaAcumuladaMl)}) acumulados y te faltan ${formatearAguaMl(
-      hito.faltaMl
-    )} para completar este tramo.`,
+    titulo: '💧 ¡Tómate un vaso de agua!',
+    cuerpo: `Llevas ${formatearAguaLitros(
+      consumido
+    )} hoy y te faltan ${formatearAguaMl(
+      restante
+    )} para completar tu objetivo de ${formatearAguaLitros(total)}. ¡Tú puedes!`,
   };
 }
 
