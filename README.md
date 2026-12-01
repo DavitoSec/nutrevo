@@ -6,7 +6,7 @@
 
 **PWA móvil minimalista, *Zero Backend* y centrada en la privacidad para registrar calorías, macros, recetas, hidratación y evolución corporal con IA.**
 
-[Probar demo en GitHub Pages](https://davitosec.github.io/nutrevo/) · [Guía de API keys](./docs/guia-api-keys.md) · [Capturas de pantalla](./docs/screenshots/README.md)
+[Probar demo en GitHub Pages](https://davitosec.github.io/nutrevo/) · [Guía de API keys](./docs/guia-api-keys.md)
 
 <p>
   <a href="https://github.com/DavitoSec/nutrevo/actions/workflows/deploy.yml">
