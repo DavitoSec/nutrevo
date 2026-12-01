@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/github/actions/workflow/status/DavitoSec/nutrevo/deploy.yml?branch=main&label=deploy&logo=github" alt="Estado del despliegue" />
   </a>
   <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/licencia-MIT-059669.svg" alt="Licencia MIT" />
+    <img src="https://img.shields.io/badge/licencia-PolyForm_Noncommercial_1.0.0-059669.svg" alt="Licencia PolyForm Noncommercial 1.0.0" />
   </a>
   <img src="https://img.shields.io/badge/React-18-0f172a?logo=react&logoColor=61dafb" alt="React 18" />
   <img src="https://img.shields.io/badge/Vite-5-0f172a?logo=vite&logoColor=646cff" alt="Vite 5" />
@@ -156,5 +156,5 @@ El repositorio incluye [`.github/workflows/deploy.yml`](./.github/workflows/depl
 
 > En la configuración del repositorio en GitHub (**Settings → Pages → Source**), selecciona **GitHub Actions**.
 
-Distribuido bajo licencia **MIT** — consulta el archivo [`LICENSE`](./LICENSE).  
+Distribuido bajo la licencia **PolyForm Noncommercial 1.0.0** — uso personal, educativo y sin ánimo de lucro permitido; cualquier uso comercial requiere autorización expresa del autor. Consulta el texto completo en [`LICENSE`](./LICENSE).  
 Hecho por **Diego Villa** ([@DavitoSec](https://github.com/DavitoSec)).

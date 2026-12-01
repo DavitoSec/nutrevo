@@ -10,7 +10,7 @@
   },
   "homepage": "https://davitosec.github.io/nutrevo/",
   "author": "Diego Villa (DavitoSec)",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
