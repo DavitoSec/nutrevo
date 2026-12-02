@@ -24,6 +24,7 @@ import {
   fusionarHistorialCardio,
   normalizarHistorialCardio,
 } from '../utils/cardioUtils.js';
+import { normalizarPerfil } from '../utils/profileUtils.js';
 import {
   estaDisponibleIDB,
   guardarColeccionIDB,
@@ -895,6 +896,14 @@ export async function importarRespaldo(entrada, opciones = {}) {
           : fusionarHistorialCardio(existenteCardio, importadoCardio);
         coleccionesParaIDB.push({ clave, valor: combinadoCardio });
         serializado = JSON.stringify(combinadoCardio);
+      } else if (clave === 'nutriscan_perfil') {
+        const importadoPerfil = parsearJsonSeguro(valor, null);
+        if (importadoPerfil && typeof importadoPerfil === 'object') {
+          const perfilNormalizado = normalizarPerfil(importadoPerfil);
+          serializado = JSON.stringify(perfilNormalizado);
+        } else {
+          serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
+        }
       } else {
         serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
       }

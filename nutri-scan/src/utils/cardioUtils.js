@@ -1,16 +1,10 @@
 /**
  * Utilidades puras para el registro diario de cardio / NEAT y su reinicio
- * automático a partir de la hora de dormir configurada en el perfil.
+ * automático cada día a las 00:00.
  */
 
 import { UNIDADES_ACTIVIDAD, kmAPasos, pasosAKm } from './nutritionCalc.js';
-import {
-  HORA_DESPERTAR_DEFECTO,
-  HORA_DORMIR_DEFECTO,
-  horaAMinutos,
-  normalizarHoraHHMM,
-} from './hydrationCalc.js';
-import { obtenerFechaLocalISO, sumarDias } from './dateUtils.js';
+import { obtenerFechaLocalISO } from './dateUtils.js';
 
 export const CARDIO_DIA_VACIO = Object.freeze({
   unidadActividad: UNIDADES_ACTIVIDAD.KM,
@@ -124,52 +118,16 @@ export function fusionarHistorialCardio(existente = {}, importado = {}) {
 }
 
 /**
- * Calcula la clave de ciclo diario (`YYYY-MM-DD`) activa para el cardio del día,
- * reiniciándose automáticamente cada día a partir de la hora de dormir del perfil.
+ * Calcula la clave de día (`YYYY-MM-DD`) activa para el cardio del día,
+ * reiniciándose automáticamente cada día a las 00:00.
  *
- * - Si dormir = "00:00": reinicio al comenzar cada día calendario (00:00).
- * - Si dormir <= despertar (ej. 09:00 -> 01:30): antes de las 01:30 sigue en el
- *   ciclo del día anterior; a partir de las 01:30 pasa al nuevo día en 0.
- * - Si dormir > despertar (ej. 09:00 -> 23:00): a partir de las 23:00 avanza al
- *   ciclo del día siguiente para reiniciar el contador a 0.
- *
- * @param {{
- *   ahora?: Date,
- *   horaDespertar?: string,
- *   horaDormir?: string
- * }} parametros
+ * @param {{ ahora?: Date }} [parametros]
  * @returns {string}
  */
-export function obtenerClaveDiaCardio({
-  ahora = new Date(),
-  horaDespertar = HORA_DESPERTAR_DEFECTO,
-  horaDormir = HORA_DORMIR_DEFECTO,
-} = {}) {
+export function obtenerClaveDiaCardio({ ahora = new Date() } = {}) {
   const fechaRef =
     ahora instanceof Date && !Number.isNaN(ahora.getTime()) ? ahora : new Date();
-  const hoyISO = obtenerFechaLocalISO(fechaRef);
-  const despertar = normalizarHoraHHMM(horaDespertar, HORA_DESPERTAR_DEFECTO);
-  const dormir = normalizarHoraHHMM(horaDormir, HORA_DORMIR_DEFECTO);
-  const despertarMin = horaAMinutos(despertar, 9 * 60);
-  const dormirMin = horaAMinutos(dormir, 0);
-  const ahoraMin = fechaRef.getHours() * 60 + fechaRef.getMinutes();
-
-  if (dormirMin === 0) {
-    return hoyISO;
-  }
-
-  if (dormirMin <= despertarMin) {
-    if (ahoraMin < dormirMin) {
-      return obtenerFechaLocalISO(sumarDias(fechaRef, -1)) || hoyISO;
-    }
-    return hoyISO;
-  }
-
-  if (ahoraMin >= dormirMin) {
-    return obtenerFechaLocalISO(sumarDias(fechaRef, 1)) || hoyISO;
-  }
-
-  return hoyISO;
+  return obtenerFechaLocalISO(fechaRef);
 }
 
 export default {

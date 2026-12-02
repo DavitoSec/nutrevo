@@ -540,7 +540,7 @@ function Dashboard({
               </h2>
               <p className="mt-0.5 text-xs leading-5 text-slate-500">
                 {fecha === hoyISO
-                  ? `Se reinicia cada día a las ${perfil?.horaDormir || '00:00'} (hora de dormir).`
+                  ? 'Se reinicia cada día a las 00:00.'
                   : 'Actividad registrada para el día seleccionado.'}
               </p>
             </div>

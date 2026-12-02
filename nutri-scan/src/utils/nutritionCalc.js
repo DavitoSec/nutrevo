@@ -28,7 +28,21 @@ export const CONSTANTES = Object.freeze({
   DIAS_POR_SEMANA: 7,
   LIMITE_CALORICO_MINIMO: 1200,
   PROTEINA_G_POR_KG: 2.0,
+  PROTEINA_SEDENTARIO_G_POR_KG: 1.0,
+  PROTEINA_MANTENIMIENTO_G_POR_KG: 1.5,
+  PROTEINA_SUPERAVIT_G_POR_KG: 1.8,
+  PROTEINA_DEFICIT_G_POR_KG: 2.2,
   GRASA_G_POR_KG: 0.8,
+  GRASA_PORCENTAJE_MIN: 0.2,
+  GRASA_PORCENTAJE_MAX: 0.3,
+  PROTEINA_MIN_MANUAL_G_POR_KG: 0.8,
+  PROTEINA_MAX_MANUAL_G_POR_KG: 2.6,
+  GRASA_MIN_MANUAL_G_POR_KG: 0.55,
+  GRASA_MIN_MANUAL_PCT: 0.15,
+  GRASA_MAX_MANUAL_G_POR_KG: 1.5,
+  GRASA_MAX_MANUAL_PCT: 0.4,
+  CARBO_MIN_MANUAL_G: 50,
+  CARBO_MIN_MANUAL_G_POR_KG: 0.8,
   KCAL_POR_GRAMO_PROTEINA: 4,
   KCAL_POR_GRAMO_CARBO: 4,
   KCAL_POR_GRAMO_GRASA: 9,
@@ -347,27 +361,146 @@ export function calcularCaloriasObjetivoClasico(tdee, objetivo) {
 }
 
 /**
- * Reparto diario de macronutrientes.
- * Proteínas: 2.0 g/kg | Grasas: 0.8 g/kg | Carbohidratos: kcal restantes / 4.
+ * Devuelve el multiplicador de proteína recomendado (g/kg) según los días de
+ * entrenamiento de fuerza semanales y el objetivo nutricional:
+ * - Sedentario (0 días): 1,0 g/kg independientemente del objetivo.
+ * - Fuerza (>= 1 día): 1,5 g/kg (mantener) | 1,8 g/kg (superávit) | 2,2 g/kg (déficit).
  *
- * @param {{ pesoKg: number, caloriasObjetivo: number }} datos
- * @returns {{
- *   proteinas_g: number,
- *   grasas_g: number,
- *   carbohidratos_g: number,
- *   calorias_proteinas: number,
- *   calorias_grasas: number,
- *   calorias_carbohidratos: number,
- *   calorias_restantes: number,
- *   calorias_totales: number
- * }}
+ * @param {{ diasEntrenamiento?: number, objetivo?: string }} datos
+ * @returns {number}
  */
-export function calcularMacros({ pesoKg, caloriasObjetivo } = {}) {
+export function obtenerFactorProteina({
+  diasEntrenamiento = 0,
+  objetivo = OBJETIVOS.MANTENIMIENTO,
+} = {}) {
+  const dias = limitar(Math.round(aNumero(diasEntrenamiento)), 0, 7);
+
+  if (dias === 0) {
+    return CONSTANTES.PROTEINA_SEDENTARIO_G_POR_KG;
+  }
+
+  if (objetivo === OBJETIVOS.DEFICIT) {
+    return CONSTANTES.PROTEINA_DEFICIT_G_POR_KG;
+  }
+
+  if (objetivo === OBJETIVOS.SUPERAVIT) {
+    return CONSTANTES.PROTEINA_SUPERAVIT_G_POR_KG;
+  }
+
+  return CONSTANTES.PROTEINA_MANTENIMIENTO_G_POR_KG;
+}
+
+function describirAjusteGrasas(ajusteGrasas) {
+  if (ajusteGrasas === 'minimo_20') {
+    return 'Reajustadas al mínimo del 20 %';
+  }
+  if (ajusteGrasas === 'maximo_30') {
+    return 'Reajustadas al máximo del 30 %';
+  }
+  if (ajusteGrasas === 'personalizado') {
+    return 'Ajuste manual';
+  }
+  return 'Base 0,8 g/kg';
+}
+
+function construirResultadoMacros({
+  proteinas_g,
+  grasas_g,
+  carbohidratos_g,
+  caloriasObjetivo,
+  pesoKg,
+  proteinaPorKg,
+  ajusteGrasas,
+  esPersonalizado = false,
+}) {
+  const p = Math.max(0, Math.round(aNumero(proteinas_g)));
+  const g = Math.max(0, Math.round(aNumero(grasas_g)));
+  const c = Math.max(0, Math.round(aNumero(carbohidratos_g)));
+  const peso = Math.max(0, aNumero(pesoKg));
+  const caloriasRef = Math.max(0, aNumero(caloriasObjetivo));
+
+  const caloriasProteinas = p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA;
+  const caloriasGrasas = g * CONSTANTES.KCAL_POR_GRAMO_GRASA;
+  const caloriasCarbohidratos = c * CONSTANTES.KCAL_POR_GRAMO_CARBO;
+  const caloriasTotales = caloriasProteinas + caloriasGrasas + caloriasCarbohidratos;
+  const basePct = caloriasRef > 0 ? caloriasRef : caloriasTotales;
+
+  const porcentaje = (kcal) =>
+    basePct > 0 ? Math.round((kcal / basePct) * 100) : 0;
+
+  return {
+    proteinas_g: p,
+    grasas_g: g,
+    carbohidratos_g: c,
+    calorias_proteinas: caloriasProteinas,
+    calorias_grasas: caloriasGrasas,
+    calorias_carbohidratos: caloriasCarbohidratos,
+    calorias_restantes: caloriasRef - (caloriasProteinas + caloriasGrasas),
+    calorias_totales: caloriasTotales,
+    porcentaje_proteinas: porcentaje(caloriasProteinas),
+    porcentaje_grasas: porcentaje(caloriasGrasas),
+    porcentaje_carbohidratos: porcentaje(caloriasCarbohidratos),
+    proteina_por_kg:
+      proteinaPorKg !== undefined
+        ? redondear(proteinaPorKg, 2)
+        : peso > 0
+          ? redondear(p / peso, 2)
+          : 0,
+    grasa_por_kg_objetivo: CONSTANTES.GRASA_G_POR_KG,
+    grasa_por_kg_real: peso > 0 ? redondear(g / peso, 2) : 0,
+    carbo_por_kg_real: peso > 0 ? redondear(c / peso, 2) : 0,
+    ajuste_grasas: ajusteGrasas,
+    etiqueta_ajuste_grasas: describirAjusteGrasas(ajusteGrasas),
+    es_personalizado: Boolean(esPersonalizado),
+  };
+}
+
+/**
+ * Reparto diario automático de macronutrientes:
+ * - Proteínas: 1,0 g/kg (sedentario) o 1,5 / 1,8 / 2,2 g/kg según objetivo.
+ * - Grasas: base 0,8 g/kg acotada entre el 20 % y el 30 % de calorías objetivo.
+ * - Carbohidratos: calorías restantes divididas entre 4.
+ *
+ * @param {{
+ *   pesoKg: number,
+ *   caloriasObjetivo: number,
+ *   diasEntrenamiento?: number,
+ *   objetivo?: string
+ * }} datos
+ */
+export function calcularMacros({
+  pesoKg,
+  caloriasObjetivo,
+  diasEntrenamiento = 0,
+  objetivo = OBJETIVOS.MANTENIMIENTO,
+} = {}) {
   const peso = Math.max(0, aNumero(pesoKg));
   const calorias = Math.max(0, aNumero(caloriasObjetivo));
 
-  const proteinas_g = Math.round(peso * CONSTANTES.PROTEINA_G_POR_KG);
-  const grasas_g = Math.round(peso * CONSTANTES.GRASA_G_POR_KG);
+  const factorProteina = obtenerFactorProteina({
+    diasEntrenamiento,
+    objetivo,
+  });
+  const proteinas_g = Math.round(peso * factorProteina);
+
+  const grasasBaseG = Math.round(peso * CONSTANTES.GRASA_G_POR_KG);
+  const kcalGrasasBase = grasasBaseG * CONSTANTES.KCAL_POR_GRAMO_GRASA;
+  let grasas_g = grasasBaseG;
+  let ajusteGrasas = 'base_0_8';
+
+  if (calorias > 0) {
+    const minKcalGrasas = CONSTANTES.GRASA_PORCENTAJE_MIN * calorias;
+    const maxKcalGrasas = CONSTANTES.GRASA_PORCENTAJE_MAX * calorias;
+
+    if (kcalGrasasBase < minKcalGrasas) {
+      grasas_g = Math.round(minKcalGrasas / CONSTANTES.KCAL_POR_GRAMO_GRASA);
+      ajusteGrasas = 'minimo_20';
+    } else if (kcalGrasasBase > maxKcalGrasas) {
+      grasas_g = Math.round(maxKcalGrasas / CONSTANTES.KCAL_POR_GRAMO_GRASA);
+      ajusteGrasas = 'maximo_30';
+    }
+  }
+
   const caloriasRestantes =
     calorias -
     (proteinas_g * CONSTANTES.KCAL_POR_GRAMO_PROTEINA +
@@ -377,19 +510,383 @@ export function calcularMacros({ pesoKg, caloriasObjetivo } = {}) {
     Math.round(caloriasRestantes / CONSTANTES.KCAL_POR_GRAMO_CARBO)
   );
 
-  const caloriasProteinas = proteinas_g * CONSTANTES.KCAL_POR_GRAMO_PROTEINA;
-  const caloriasGrasas = grasas_g * CONSTANTES.KCAL_POR_GRAMO_GRASA;
-  const caloriasCarbohidratos = carbohidratos_g * CONSTANTES.KCAL_POR_GRAMO_CARBO;
-
-  return {
+  return construirResultadoMacros({
     proteinas_g,
     grasas_g,
     carbohidratos_g,
-    calorias_proteinas: caloriasProteinas,
-    calorias_grasas: caloriasGrasas,
-    calorias_carbohidratos: caloriasCarbohidratos,
-    calorias_restantes: caloriasRestantes,
-    calorias_totales: caloriasProteinas + caloriasGrasas + caloriasCarbohidratos,
+    caloriasObjetivo: calorias,
+    pesoKg: peso,
+    proteinaPorKg: factorProteina,
+    ajusteGrasas,
+    esPersonalizado: false,
+  });
+}
+
+/**
+ * Calcula los límites fisiológicos de seguridad para el ajuste manual de
+ * proteínas, grasas y carbohidratos.
+ *
+ * @param {{ pesoKg: number, caloriasObjetivo: number }} datos
+ */
+export function obtenerLimitesMacros({ pesoKg, caloriasObjetivo } = {}) {
+  const peso = Math.max(30, aNumero(pesoKg, 75));
+  const calorias = Math.max(CONSTANTES.LIMITE_CALORICO_MINIMO, aNumero(caloriasObjetivo, 1800));
+
+  const minPTeorico = Math.max(0, Math.round(peso * CONSTANTES.PROTEINA_MIN_MANUAL_G_POR_KG));
+  const maxPTeorico = Math.max(
+    minPTeorico,
+    Math.round(peso * CONSTANTES.PROTEINA_MAX_MANUAL_G_POR_KG)
+  );
+
+  const minGPorPeso = Math.round(peso * CONSTANTES.GRASA_MIN_MANUAL_G_POR_KG);
+  const minGPorPct = Math.round(
+    (CONSTANTES.GRASA_MIN_MANUAL_PCT * calorias) / CONSTANTES.KCAL_POR_GRAMO_GRASA
+  );
+  const minGTeorico = Math.max(0, minGPorPeso, minGPorPct);
+
+  const maxGPorPeso = Math.round(peso * CONSTANTES.GRASA_MAX_MANUAL_G_POR_KG);
+  const maxGPorPct = Math.round(
+    (CONSTANTES.GRASA_MAX_MANUAL_PCT * calorias) / CONSTANTES.KCAL_POR_GRAMO_GRASA
+  );
+  const maxGTeorico = Math.max(minGTeorico, Math.min(maxGPorPeso, maxGPorPct));
+
+  const minCTeorico = Math.max(
+    CONSTANTES.CARBO_MIN_MANUAL_G,
+    Math.round(peso * CONSTANTES.CARBO_MIN_MANUAL_G_POR_KG)
+  );
+
+  // Garantiza coherencia matemática incluso en pesos altos con calorías en el suelo de 1200 kcal.
+  let minP = minPTeorico;
+  let minG = minGTeorico;
+  let minC = minCTeorico;
+  const sumaMinKcal =
+    minP * CONSTANTES.KCAL_POR_GRAMO_PROTEINA +
+    minG * CONSTANTES.KCAL_POR_GRAMO_GRASA +
+    minC * CONSTANTES.KCAL_POR_GRAMO_CARBO;
+
+  if (sumaMinKcal > calorias) {
+    const disponibleC = Math.max(
+      0,
+      Math.floor(
+        (calorias -
+          minP * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+          minG * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+          CONSTANTES.KCAL_POR_GRAMO_CARBO
+      )
+    );
+    minC = Math.min(minCTeorico, Math.max(CONSTANTES.CARBO_MIN_MANUAL_G, disponibleC));
+    if (
+      minP * CONSTANTES.KCAL_POR_GRAMO_PROTEINA +
+        minG * CONSTANTES.KCAL_POR_GRAMO_GRASA +
+        minC * CONSTANTES.KCAL_POR_GRAMO_CARBO >
+      calorias
+    ) {
+      minC = Math.max(0, disponibleC);
+    }
+  }
+
+  const maxP = Math.max(
+    minP,
+    Math.min(
+      maxPTeorico,
+      Math.floor(
+        (calorias -
+          minG * CONSTANTES.KCAL_POR_GRAMO_GRASA -
+          minC * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+          CONSTANTES.KCAL_POR_GRAMO_PROTEINA
+      )
+    )
+  );
+
+  const maxG = Math.max(
+    minG,
+    Math.min(
+      maxGTeorico,
+      Math.floor(
+        (calorias -
+          minP * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+          minC * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+          CONSTANTES.KCAL_POR_GRAMO_GRASA
+      )
+    )
+  );
+
+  const maxC = Math.max(
+    minC,
+    Math.floor(
+      (calorias -
+        minP * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+        minG * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+        CONSTANTES.KCAL_POR_GRAMO_CARBO
+    )
+  );
+
+  return {
+    proteinas: {
+      min: minP,
+      max: maxP,
+      minPorKg: CONSTANTES.PROTEINA_MIN_MANUAL_G_POR_KG,
+      maxPorKg: CONSTANTES.PROTEINA_MAX_MANUAL_G_POR_KG,
+    },
+    grasas: {
+      min: minG,
+      max: maxG,
+      minPorKg: CONSTANTES.GRASA_MIN_MANUAL_G_POR_KG,
+      maxPorKg: CONSTANTES.GRASA_MAX_MANUAL_G_POR_KG,
+      minPct: Math.round(CONSTANTES.GRASA_MIN_MANUAL_PCT * 100),
+      maxPct: Math.round(CONSTANTES.GRASA_MAX_MANUAL_PCT * 100),
+    },
+    carbohidratos: {
+      min: minC,
+      max: maxC,
+      minG: CONSTANTES.CARBO_MIN_MANUAL_G,
+      minPorKg: CONSTANTES.CARBO_MIN_MANUAL_G_POR_KG,
+    },
+  };
+}
+
+/**
+ * Sincroniza los 3 macronutrientes tras mover una barra deslizante, respetando
+ * en todo momento las calorías objetivo y los límites fisiológicos de seguridad.
+ *
+ * @param {{
+ *   pesoKg: number,
+ *   caloriasObjetivo: number,
+ *   macroEditado?: 'proteinas' | 'carbohidratos' | 'grasas',
+ *   valorGramos?: number,
+ *   actuales?: { proteinas_g?: number, carbohidratos_g?: number, grasas_g?: number }
+ * }} parametros
+ */
+export function ajustarMacrosPersonalizados({
+  pesoKg,
+  caloriasObjetivo,
+  macroEditado = 'proteinas',
+  valorGramos,
+  actuales = {},
+} = {}) {
+  const peso = Math.max(30, aNumero(pesoKg, 75));
+  const calorias = Math.max(
+    CONSTANTES.LIMITE_CALORICO_MINIMO,
+    Math.round(aNumero(caloriasObjetivo, 1800))
+  );
+  const limites = obtenerLimitesMacros({ pesoKg: peso, caloriasObjetivo: calorias });
+
+  const clampP = (v) =>
+    Math.round(limitar(aNumero(v), limites.proteinas.min, limites.proteinas.max));
+  const clampG = (v) =>
+    Math.round(limitar(aNumero(v), limites.grasas.min, limites.grasas.max));
+  const clampC = (v) =>
+    Math.round(
+      limitar(aNumero(v), limites.carbohidratos.min, limites.carbohidratos.max)
+    );
+
+  let p = clampP(actuales.proteinas_g ?? limites.proteinas.min);
+  let g = clampG(actuales.grasas_g ?? limites.grasas.min);
+  let c = clampC(actuales.carbohidratos_g ?? limites.carbohidratos.min);
+  let avisoLimite = '';
+
+  const solicitadoRaw =
+    valorGramos !== undefined ? Math.round(aNumero(valorGramos)) : null;
+
+  if (macroEditado === 'proteinas') {
+    const objetivoP = solicitadoRaw !== null ? solicitadoRaw : p;
+    p = clampP(objetivoP);
+    if (objetivoP < limites.proteinas.min) {
+      avisoLimite = `Mínimo de seguridad en proteínas: ${limites.proteinas.min} g (0,8 g/kg).`;
+    } else if (objetivoP > limites.proteinas.max) {
+      avisoLimite = `Máximo prudente de proteínas: ${limites.proteinas.max} g para proteger grasas y carbohidratos.`;
+    }
+
+    const cLibre = Math.round(
+      (calorias -
+        p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+        g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+        CONSTANTES.KCAL_POR_GRAMO_CARBO
+    );
+
+    if (cLibre >= limites.carbohidratos.min && cLibre <= limites.carbohidratos.max) {
+      c = cLibre;
+    } else if (cLibre < limites.carbohidratos.min) {
+      c = limites.carbohidratos.min;
+      const gLibre = Math.floor(
+        (calorias -
+          p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+          c * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+          CONSTANTES.KCAL_POR_GRAMO_GRASA
+      );
+      if (gLibre >= limites.grasas.min) {
+        g = clampG(gLibre);
+        c = clampC(
+          Math.round(
+            (calorias -
+              p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+              g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+              CONSTANTES.KCAL_POR_GRAMO_CARBO
+          )
+        );
+      } else {
+        g = limites.grasas.min;
+        p = clampP(
+          Math.floor(
+            (calorias -
+              g * CONSTANTES.KCAL_POR_GRAMO_GRASA -
+              c * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+              CONSTANTES.KCAL_POR_GRAMO_PROTEINA
+          )
+        );
+        avisoLimite = `Límite alcanzado: necesitas al menos ${limites.grasas.min} g de grasa y ${limites.carbohidratos.min} g de carbohidratos.`;
+      }
+    } else {
+      c = limites.carbohidratos.max;
+      g = clampG(
+        Math.round(
+          (calorias -
+            p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+            c * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+            CONSTANTES.KCAL_POR_GRAMO_GRASA
+        )
+      );
+    }
+  } else if (macroEditado === 'grasas') {
+    const objetivoG = solicitadoRaw !== null ? solicitadoRaw : g;
+    g = clampG(objetivoG);
+    if (objetivoG < limites.grasas.min) {
+      avisoLimite = `Mínimo de seguridad en grasas: ${limites.grasas.min} g (soporte hormonal y vitamínico).`;
+    } else if (objetivoG > limites.grasas.max) {
+      avisoLimite = `Máximo prudente en grasas: ${limites.grasas.max} g (tope del 40 % o 1,5 g/kg).`;
+    }
+
+    const cLibre = Math.round(
+      (calorias -
+        p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+        g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+        CONSTANTES.KCAL_POR_GRAMO_CARBO
+    );
+
+    if (cLibre >= limites.carbohidratos.min && cLibre <= limites.carbohidratos.max) {
+      c = cLibre;
+    } else if (cLibre < limites.carbohidratos.min) {
+      c = limites.carbohidratos.min;
+      const pLibre = Math.floor(
+        (calorias -
+          g * CONSTANTES.KCAL_POR_GRAMO_GRASA -
+          c * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+          CONSTANTES.KCAL_POR_GRAMO_PROTEINA
+      );
+      if (pLibre >= limites.proteinas.min) {
+        p = clampP(pLibre);
+        c = clampC(
+          Math.round(
+            (calorias -
+              p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+              g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+              CONSTANTES.KCAL_POR_GRAMO_CARBO
+          )
+        );
+      } else {
+        p = limites.proteinas.min;
+        g = clampG(
+          Math.floor(
+            (calorias -
+              p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+              c * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+              CONSTANTES.KCAL_POR_GRAMO_GRASA
+          )
+        );
+        avisoLimite = `Límite alcanzado: necesitas al menos ${limites.proteinas.min} g de proteína y ${limites.carbohidratos.min} g de carbohidratos.`;
+      }
+    } else {
+      c = limites.carbohidratos.max;
+      p = clampP(
+        Math.round(
+          (calorias -
+            g * CONSTANTES.KCAL_POR_GRAMO_GRASA -
+            c * CONSTANTES.KCAL_POR_GRAMO_CARBO) /
+            CONSTANTES.KCAL_POR_GRAMO_PROTEINA
+        )
+      );
+    }
+  } else {
+    // macroEditado === 'carbohidratos'
+    const objetivoC = solicitadoRaw !== null ? solicitadoRaw : c;
+    c = clampC(objetivoC);
+    if (objetivoC < limites.carbohidratos.min) {
+      avisoLimite = `Mínimo de seguridad en carbohidratos: ${limites.carbohidratos.min} g para evitar déficit energético severo.`;
+    } else if (objetivoC > limites.carbohidratos.max) {
+      avisoLimite = `Máximo de carbohidratos alcanzado (${limites.carbohidratos.max} g) para cubrir los mínimos de proteína y grasa.`;
+    }
+
+    const gLibre = Math.round(
+      (calorias -
+        c * CONSTANTES.KCAL_POR_GRAMO_CARBO -
+        p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA) /
+        CONSTANTES.KCAL_POR_GRAMO_GRASA
+    );
+
+    if (gLibre >= limites.grasas.min && gLibre <= limites.grasas.max) {
+      g = gLibre;
+    } else if (gLibre < limites.grasas.min) {
+      g = limites.grasas.min;
+      const pLibre = Math.floor(
+        (calorias -
+          c * CONSTANTES.KCAL_POR_GRAMO_CARBO -
+          g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+          CONSTANTES.KCAL_POR_GRAMO_PROTEINA
+      );
+      if (pLibre >= limites.proteinas.min) {
+        p = clampP(pLibre);
+      } else {
+        p = limites.proteinas.min;
+        c = clampC(
+          Math.floor(
+            (calorias -
+              p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+              g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+              CONSTANTES.KCAL_POR_GRAMO_CARBO
+          )
+        );
+        avisoLimite = `Límite alcanzado: necesitas al menos ${limites.proteinas.min} g de proteína y ${limites.grasas.min} g de grasa.`;
+      }
+    } else {
+      g = limites.grasas.max;
+      p = clampP(
+        Math.round(
+          (calorias -
+            c * CONSTANTES.KCAL_POR_GRAMO_CARBO -
+            g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+            CONSTANTES.KCAL_POR_GRAMO_PROTEINA
+        )
+      );
+      const total =
+        p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA +
+        c * CONSTANTES.KCAL_POR_GRAMO_CARBO +
+        g * CONSTANTES.KCAL_POR_GRAMO_GRASA;
+      if (Math.abs(calorias - total) > 25) {
+        c = clampC(
+          Math.round(
+            (calorias -
+              p * CONSTANTES.KCAL_POR_GRAMO_PROTEINA -
+              g * CONSTANTES.KCAL_POR_GRAMO_GRASA) /
+              CONSTANTES.KCAL_POR_GRAMO_CARBO
+          )
+        );
+      }
+    }
+  }
+
+  return {
+    macros: construirResultadoMacros({
+      proteinas_g: p,
+      grasas_g: g,
+      carbohidratos_g: c,
+      caloriasObjetivo: calorias,
+      pesoKg: peso,
+      proteinaPorKg: peso > 0 ? p / peso : 0,
+      ajusteGrasas: 'personalizado',
+      esPersonalizado: true,
+    }),
+    limites,
+    avisoLimite,
   };
 }
 
@@ -668,7 +1165,35 @@ export function calcularPlanNutricional(datos = {}) {
     objetivo,
     ritmoSemanalKg,
   });
-  const macros = calcularMacros({ pesoKg, caloriasObjetivo });
+  const macrosRecomendados = calcularMacros({
+    pesoKg,
+    caloriasObjetivo,
+    diasEntrenamiento,
+    objetivo,
+  });
+
+  const personalizadoActivo = Boolean(
+    datos.macrosPersonalizados &&
+      typeof datos.macrosPersonalizados === 'object' &&
+      datos.macrosPersonalizados.activo !== false &&
+      (Number(datos.macrosPersonalizados.proteinas_g) > 0 ||
+        Number(datos.macrosPersonalizados.grasas_g) > 0 ||
+        Number(datos.macrosPersonalizados.carbohidratos_g) > 0)
+  );
+
+  const macros = personalizadoActivo
+    ? ajustarMacrosPersonalizados({
+        pesoKg,
+        caloriasObjetivo,
+        macroEditado: 'proteinas',
+        valorGramos: datos.macrosPersonalizados.proteinas_g,
+        actuales: {
+          proteinas_g: datos.macrosPersonalizados.proteinas_g,
+          grasas_g: datos.macrosPersonalizados.grasas_g,
+          carbohidratos_g: datos.macrosPersonalizados.carbohidratos_g,
+        },
+      }).macros
+    : macrosRecomendados;
 
   const fechaInicio = datos.fechaInicio || new Date();
   const diferenciaKg = Math.abs(pesoKg - pesoObjetivoKg);
@@ -714,6 +1239,8 @@ export function calcularPlanNutricional(datos = {}) {
     ajusteCaloricoDiario,
     caloriasObjetivo,
     macros,
+    macrosRecomendados,
+    limitesMacros: obtenerLimitesMacros({ pesoKg, caloriasObjetivo }),
     rangoRitmo: obtenerRangoRitmo(objetivo),
     estadoRitmo: evaluarRitmoSemanal(ritmoSemanalKg, objetivo),
     estimacion: {

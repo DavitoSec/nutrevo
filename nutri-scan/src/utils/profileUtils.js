@@ -36,7 +36,31 @@ export const PERFIL_PREDETERMINADO = Object.freeze({
   horaDespertar: HORA_DESPERTAR_DEFECTO,
   horaDormir: HORA_DORMIR_DEFECTO,
   notificacionesHidratacion: false,
+  macrosPersonalizados: null,
 });
+
+export function normalizarMacrosPersonalizados(crudo) {
+  if (!crudo || typeof crudo !== 'object' || Array.isArray(crudo)) {
+    return null;
+  }
+
+  if (crudo.activo === false) return null;
+
+  const proteinas_g = Math.max(0, Math.round(aNumero(crudo.proteinas_g, 0)));
+  const carbohidratos_g = Math.max(0, Math.round(aNumero(crudo.carbohidratos_g, 0)));
+  const grasas_g = Math.max(0, Math.round(aNumero(crudo.grasas_g, 0)));
+
+  if (proteinas_g + carbohidratos_g + grasas_g <= 0) {
+    return null;
+  }
+
+  return {
+    activo: true,
+    proteinas_g,
+    carbohidratos_g,
+    grasas_g,
+  };
+}
 
 function aNumero(valor, valorPorDefecto = 0) {
   const numero = typeof valor === 'number' ? valor : Number(valor);
@@ -155,6 +179,9 @@ export function normalizarPerfil(perfil = {}) {
     HORA_DORMIR_DEFECTO
   );
   const notificacionesHidratacion = Boolean(fuente.notificacionesHidratacion);
+  const macrosPersonalizados = normalizarMacrosPersonalizados(
+    fuente.macrosPersonalizados
+  );
 
   return {
     sexo,
@@ -171,6 +198,7 @@ export function normalizarPerfil(perfil = {}) {
     horaDespertar,
     horaDormir,
     notificacionesHidratacion,
+    macrosPersonalizados,
   };
 }
 

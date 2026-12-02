@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -113,18 +113,22 @@ function App() {
   const perfil = useMemo(() => normalizarPerfil(perfilGuardado), [perfilGuardado]);
 
   const hoyISO = obtenerFechaLocalISO(new Date(tickReloj));
+  const ultimoHoyRef = useRef(hoyISO);
+
+  useEffect(() => {
+    const anteriorHoy = ultimoHoyRef.current;
+    if (hoyISO && hoyISO !== anteriorHoy) {
+      ultimoHoyRef.current = hoyISO;
+      setFecha((fechaActual) => (fechaActual === anteriorHoy ? hoyISO : fechaActual));
+    }
+  }, [hoyISO]);
 
   const claveCardioHoy = useMemo(
-    () =>
-      obtenerClaveDiaCardio({
-        ahora: new Date(tickReloj),
-        horaDespertar: perfil.horaDespertar,
-        horaDormir: perfil.horaDormir,
-      }),
-    [tickReloj, perfil.horaDespertar, perfil.horaDormir]
+    () => obtenerClaveDiaCardio({ ahora: new Date(tickReloj) }),
+    [tickReloj]
   );
 
-  const claveCardioVista = fecha === hoyISO ? claveCardioHoy : fecha;
+  const claveCardioVista = fecha || claveCardioHoy;
 
   const cardioHistorial = useMemo(
     () => normalizarHistorialCardio(cardioGuardado),

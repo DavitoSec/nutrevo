@@ -13,9 +13,11 @@ import {
   KeyRound,
   Loader2,
   Moon,
+  RotateCcw,
   Save,
   Scale,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Sun,
@@ -31,6 +33,7 @@ import HydrationNotificationsControl from './HydrationNotificationsControl';
 import {
   OBJETIVOS,
   SEXOS,
+  ajustarMacrosPersonalizados,
   calcularPlanNutricional,
   determinarObjetivoPorPeso,
   limitarRitmoSemanal,
@@ -123,6 +126,7 @@ function perfilAFormulario(perfil) {
     ritmoSemanalKg: perfil.ritmoSemanalKg,
     horaDespertar: perfil.horaDespertar || HORA_DESPERTAR_DEFECTO,
     horaDormir: perfil.horaDormir || HORA_DORMIR_DEFECTO,
+    macrosPersonalizados: perfil.macrosPersonalizados || null,
   };
 }
 
@@ -161,6 +165,12 @@ function ProfileSettings({
   const [errores, setErrores] = useState({});
   const [mensajePerfil, setMensajePerfil] = useState('');
   const [errorGuardadoPerfil, setErrorGuardadoPerfil] = useState('');
+  const [avisoMacrosAbierto, setAvisoMacrosAbierto] = useState(false);
+  const [editorMacrosAbierto, setEditorMacrosAbierto] = useState(() =>
+    Boolean(perfil.macrosPersonalizados)
+  );
+  const [avisoLimiteMacros, setAvisoLimiteMacros] = useState('');
+  const [mensajeMacros, setMensajeMacros] = useState('');
 
   const [configIA, setConfigIA] = useState(() => obtenerConfiguracionIA());
   const [resumenClaves, setResumenClaves] = useState(() =>
@@ -196,7 +206,20 @@ function ProfileSettings({
   useEffect(() => {
     setFormulario(perfilAFormulario(perfil));
     setErrores({});
+    setEditorMacrosAbierto(Boolean(perfil.macrosPersonalizados));
+    setAvisoLimiteMacros('');
   }, [perfil]);
+
+  useEffect(() => {
+    if (!avisoMacrosAbierto) return undefined;
+
+    const manejarTecla = (evento) => {
+      if (evento.key === 'Escape') setAvisoMacrosAbierto(false);
+    };
+
+    window.addEventListener('keydown', manejarTecla);
+    return () => window.removeEventListener('keydown', manejarTecla);
+  }, [avisoMacrosAbierto]);
 
   const edad = aNumero(formulario.edad);
   const pesoActual = aNumero(formulario.pesoKg);
@@ -231,10 +254,12 @@ function ProfileSettings({
         km: 0,
         pasos: 0,
         ritmoSemanalKg: ritmoSemanal,
+        macrosPersonalizados: formulario.macrosPersonalizados,
         fechaInicio: new Date(),
       }),
     [
       formulario.sexo,
+      formulario.macrosPersonalizados,
       edad,
       pesoActual,
       pesoObjetivo,
@@ -419,17 +444,8 @@ function ProfileSettings({
     return nuevosErrores;
   };
 
-  const guardarPerfil = (evento) => {
-    evento.preventDefault();
-
-    const erroresValidacion = validarFormulario();
-    if (Object.keys(erroresValidacion).length > 0) {
-      setMensajePerfil('');
-      setErrorGuardadoPerfil('');
-      return;
-    }
-
-    const perfilFinal = normalizarPerfil({
+  const construirPerfilFinal = (override = {}) =>
+    normalizarPerfil({
       sexo: formulario.sexo,
       edad,
       pesoKg: pesoActual,
@@ -447,8 +463,129 @@ function ProfileSettings({
       horaDespertar: formulario.horaDespertar,
       horaDormir: formulario.horaDormir,
       notificacionesHidratacion: Boolean(perfil.notificacionesHidratacion),
+      macrosPersonalizados:
+        override.macrosPersonalizados !== undefined
+          ? override.macrosPersonalizados
+          : formulario.macrosPersonalizados,
     });
 
+  const confirmarEdicionManualMacros = () => {
+    setAvisoMacrosAbierto(false);
+    setMensajeMacros('');
+    setAvisoLimiteMacros('');
+
+    const inicial = ajustarMacrosPersonalizados({
+      pesoKg: pesoActual || 75,
+      caloriasObjetivo: plan.caloriasObjetivo,
+      macroEditado: 'proteinas',
+      valorGramos: (plan.macrosPersonalizados || plan.macrosRecomendados)?.proteinas_g ?? plan.macros.proteinas_g,
+      actuales: plan.macrosRecomendados || plan.macros,
+    });
+
+    setFormulario((anterior) => ({
+      ...anterior,
+      macrosPersonalizados: anterior.macrosPersonalizados || {
+        activo: true,
+        proteinas_g: inicial.macros.proteinas_g,
+        carbohidratos_g: inicial.macros.carbohidratos_g,
+        grasas_g: inicial.macros.grasas_g,
+      },
+    }));
+    setEditorMacrosAbierto(true);
+  };
+
+  const moverSliderMacro = (macroEditado, valorTexto) => {
+    const valorNumerico = Math.round(aNumero(valorTexto));
+    const ajuste = ajustarMacrosPersonalizados({
+      pesoKg: pesoActual || 75,
+      caloriasObjetivo: plan.caloriasObjetivo,
+      macroEditado,
+      valorGramos: valorNumerico,
+      actuales: plan.macros,
+    });
+
+    const rango = ajuste.limites?.[macroEditado];
+    let aviso = ajuste.avisoLimite || '';
+    if (!aviso && rango) {
+      if (valorNumerico <= rango.min) {
+        aviso = `Has alcanzado el mínimo fisiológico de seguridad (${rango.min} g).`;
+      } else if (valorNumerico >= rango.max) {
+        aviso = `Has alcanzado el límite máximo de seguridad (${rango.max} g).`;
+      }
+    }
+
+    setAvisoLimiteMacros(aviso);
+    setMensajeMacros('');
+    setMensajePerfil('');
+    setFormulario((anterior) => ({
+      ...anterior,
+      macrosPersonalizados: {
+        activo: true,
+        proteinas_g: ajuste.macros.proteinas_g,
+        carbohidratos_g: ajuste.macros.carbohidratos_g,
+        grasas_g: ajuste.macros.grasas_g,
+      },
+    }));
+  };
+
+  const restaurarMacrosRecomendados = () => {
+    setFormulario((anterior) => ({
+      ...anterior,
+      macrosPersonalizados: null,
+    }));
+    setEditorMacrosAbierto(false);
+    setAvisoLimiteMacros('');
+    setMensajePerfil('');
+
+    const erroresValidacion = validarFormulario();
+    if (Object.keys(erroresValidacion).length === 0) {
+      const resultado = onGuardarPerfil?.(
+        construirPerfilFinal({ macrosPersonalizados: null })
+      );
+      if (resultado && resultado.ok === false) {
+        setErrorGuardadoPerfil(
+          resultado.error || 'No se pudo guardar el perfil en el almacenamiento local.'
+        );
+        return;
+      }
+      setErrorGuardadoPerfil('');
+    }
+
+    setMensajeMacros('Valores recomendados restaurados.');
+  };
+
+  const guardarMacrosManuales = () => {
+    setMensajeMacros('');
+    const erroresValidacion = validarFormulario();
+    if (Object.keys(erroresValidacion).length > 0) {
+      setMensajePerfil('');
+      setErrorGuardadoPerfil('');
+      return;
+    }
+
+    const resultado = onGuardarPerfil?.(construirPerfilFinal());
+    if (resultado && resultado.ok === false) {
+      setErrorGuardadoPerfil(
+        resultado.error || 'No se pudo guardar el perfil en el almacenamiento local.'
+      );
+      return;
+    }
+
+    setErrorGuardadoPerfil('');
+    setMensajeMacros('Reparto manual de macros guardado.');
+  };
+
+  const guardarPerfil = (evento) => {
+    evento.preventDefault();
+
+    const erroresValidacion = validarFormulario();
+    if (Object.keys(erroresValidacion).length > 0) {
+      setMensajePerfil('');
+      setErrorGuardadoPerfil('');
+      return;
+    }
+
+    const perfilFinal = construirPerfilFinal();
     const resultado = onGuardarPerfil?.(perfilFinal);
 
     if (resultado && resultado.ok === false) {
@@ -460,6 +597,7 @@ function ProfileSettings({
     }
 
     setErrorGuardadoPerfil('');
+    setMensajeMacros('');
     setMensajePerfil('Perfil guardado. Tus metas diarias ya están actualizadas.');
   };
 
@@ -1085,12 +1223,23 @@ function ProfileSettings({
         </section>
 
         <section className="tarjeta">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold tracking-tight text-slate-900">
-                Macronutrientes base
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                  Macronutrientes base
+                </h2>
+                {plan.macros.es_personalizado ? (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                    Manual
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-marca-50 px-2.5 py-0.5 text-[10px] font-bold text-marca-700 ring-1 ring-inset ring-marca-200">
+                    Recomendado
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs leading-5 text-slate-500">
                 Meta base sin cardio; al registrar pasos o km en Hoy se sumarán
                 automáticamente.
               </p>
@@ -1105,22 +1254,38 @@ function ProfileSettings({
               {
                 etiqueta: 'Proteínas',
                 valor: plan.macros.proteinas_g,
+                kcal: plan.macros.calorias_proteinas,
+                pct: plan.macros.porcentaje_proteinas,
                 color: 'bg-emerald-500',
-                nota: '2,0 g/kg',
+                nota: plan.macros.es_personalizado
+                  ? `${formatearGramos(plan.macros.proteina_por_kg)} g/kg · ${plan.macros.porcentaje_proteinas} %`
+                  : `${formatearGramos(plan.macros.proteina_por_kg)} g/kg (${
+                      Number(formulario.diasEntrenamiento) === 0
+                        ? 'sedentario'
+                        : plan.etiquetaObjetivo.toLowerCase()
+                    }) · ${plan.macros.porcentaje_proteinas} %`,
               },
               {
                 etiqueta: 'Carbohidratos',
                 valor: plan.macros.carbohidratos_g,
+                kcal: plan.macros.calorias_carbohidratos,
+                pct: plan.macros.porcentaje_carbohidratos,
                 color: 'bg-sky-500',
-                nota: 'calorías restantes',
+                nota: plan.macros.es_personalizado
+                  ? `${formatearGramos(plan.macros.carbo_por_kg_real)} g/kg · ${plan.macros.porcentaje_carbohidratos} %`
+                  : `Calorías restantes · ${plan.macros.porcentaje_carbohidratos} %`,
               },
               {
                 etiqueta: 'Grasas',
                 valor: plan.macros.grasas_g,
+                kcal: plan.macros.calorias_grasas,
+                pct: plan.macros.porcentaje_grasas,
                 color: 'bg-amber-500',
-                nota: '0,8 g/kg',
+                nota: `${plan.macros.etiqueta_ajuste_grasas} (${formatearGramos(
+                  plan.macros.grasa_por_kg_real
+                )} g/kg) · ${plan.macros.porcentaje_grasas} %`,
               },
-            ].map(({ etiqueta, valor, color, nota }) => (
+            ].map(({ etiqueta, valor, kcal, color, nota }) => (
               <div
                 key={etiqueta}
                 className="flex items-center justify-between gap-3 rounded-2xl bg-slate-50 px-3 py-2.5"
@@ -1131,13 +1296,168 @@ function ProfileSettings({
                 </dt>
                 <dd className="text-right">
                   <span className="text-sm font-bold text-slate-900">
-                    {formatearGramos(valor)} g
+                    {formatearGramos(valor)} g{' '}
+                    <span className="text-[11px] font-medium text-slate-500">
+                      ({formatearKcal(kcal)} kcal)
+                    </span>
                   </span>
                   <span className="block text-[10px] text-slate-400">{nota}</span>
                 </dd>
               </div>
             ))}
           </dl>
+
+          {mensajeMacros ? (
+            <div
+              role="status"
+              className="mt-3 flex items-start gap-2 rounded-2xl bg-marca-50 px-3 py-2.5 text-xs font-medium text-marca-800 ring-1 ring-inset ring-marca-200"
+            >
+              <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{mensajeMacros}</span>
+            </div>
+          ) : null}
+
+          {!editorMacrosAbierto ? (
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMensajeMacros('');
+                  setAvisoMacrosAbierto(true);
+                }}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+              >
+                <SlidersHorizontal size={16} aria-hidden="true" />
+                Ajustar macros manualmente
+              </button>
+
+              {plan.macros.es_personalizado ? (
+                <button
+                  type="button"
+                  onClick={restaurarMacrosRecomendados}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-marca-200 bg-marca-50 px-4 text-xs font-semibold text-marca-800 transition hover:bg-marca-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  Restaurar valores recomendados
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="mt-4 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-slate-800">
+                  Ajuste manual con límites fisiológicos
+                </p>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Total: {formatearKcal(plan.macros.calorias_totales)} kcal
+                </span>
+              </div>
+
+              {[
+                {
+                  clave: 'proteinas',
+                  etiqueta: 'Proteínas',
+                  valor: plan.macros.proteinas_g,
+                  kcal: plan.macros.calorias_proteinas,
+                  pct: plan.macros.porcentaje_proteinas,
+                  porKg: plan.macros.proteina_por_kg,
+                  rango: plan.limitesMacros.proteinas,
+                  acento: 'accent-emerald-600',
+                  notaLimites: `Seguridad: ${plan.limitesMacros.proteinas.min}–${plan.limitesMacros.proteinas.max} g (0,8–2,6 g/kg)`,
+                },
+                {
+                  clave: 'carbohidratos',
+                  etiqueta: 'Carbohidratos',
+                  valor: plan.macros.carbohidratos_g,
+                  kcal: plan.macros.calorias_carbohidratos,
+                  pct: plan.macros.porcentaje_carbohidratos,
+                  porKg: plan.macros.carbo_por_kg_real,
+                  rango: plan.limitesMacros.carbohidratos,
+                  acento: 'accent-sky-600',
+                  notaLimites: `Seguridad: ${plan.limitesMacros.carbohidratos.min}–${plan.limitesMacros.carbohidratos.max} g`,
+                },
+                {
+                  clave: 'grasas',
+                  etiqueta: 'Grasas',
+                  valor: plan.macros.grasas_g,
+                  kcal: plan.macros.calorias_grasas,
+                  pct: plan.macros.porcentaje_grasas,
+                  porKg: plan.macros.grasa_por_kg_real,
+                  rango: plan.limitesMacros.grasas,
+                  acento: 'accent-amber-600',
+                  notaLimites: `Seguridad: ${plan.limitesMacros.grasas.min}–${plan.limitesMacros.grasas.max} g (mín. 0,55 g/kg o 15 % · máx. 1,5 g/kg o 40 %)`,
+                },
+              ].map((item) => (
+                <div key={item.clave} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <label
+                      htmlFor={`slider-macro-${item.clave}`}
+                      className="font-semibold text-slate-800"
+                    >
+                      {item.etiqueta}
+                    </label>
+                    <span className="font-bold text-slate-900">
+                      {item.valor} g{' '}
+                      <span className="font-medium text-slate-500">
+                        · {formatearKcal(item.kcal)} kcal ({item.pct} %) ·{' '}
+                        {formatearGramos(item.porKg)} g/kg
+                      </span>
+                    </span>
+                  </div>
+
+                  <input
+                    id={`slider-macro-${item.clave}`}
+                    type="range"
+                    min={item.rango.min}
+                    max={item.rango.max}
+                    step="1"
+                    value={Math.min(item.rango.max, Math.max(item.rango.min, item.valor))}
+                    onChange={(evento) =>
+                      moverSliderMacro(item.clave, evento.target.value)
+                    }
+                    className={`h-11 w-full cursor-pointer ${item.acento}`}
+                  />
+
+                  <p className="text-[10px] leading-4 text-slate-400">
+                    {item.notaLimites}
+                  </p>
+                </div>
+              ))}
+
+              {avisoLimiteMacros ? (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-900"
+                >
+                  <AlertTriangle
+                    size={16}
+                    className="mt-0.5 shrink-0 text-amber-600"
+                    aria-hidden="true"
+                  />
+                  <span>{avisoLimiteMacros}</span>
+                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={guardarMacrosManuales}
+                  className="boton-primario text-xs"
+                >
+                  <Save size={16} aria-hidden="true" />
+                  Guardar reparto manual
+                </button>
+                <button
+                  type="button"
+                  onClick={restaurarMacrosRecomendados}
+                  className="boton-secundario text-xs"
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  Restaurar valores recomendados
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="tarjeta">
@@ -1157,8 +1477,7 @@ function ProfileSettings({
               <p className="mt-0.5 text-xs leading-5 text-slate-500">
                 Base {formatearAguaLitros(planHidratacion.baseMl)} + Fuerza{' '}
                 {formatearAguaLitros(planHidratacion.fuerzaMl)} (el cardio de Hoy
-                suma agua extra). A esta hora de dormir también se reinicia tu
-                cardio diario.
+                suma agua extra).
               </p>
             </div>
           </div>
@@ -1912,6 +2231,64 @@ function ProfileSettings({
         enfoque={ayudaIA || 'gemini'}
         onCerrar={() => setAyudaIA(null)}
       />
+
+      {avisoMacrosAbierto ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          onClick={(evento) => {
+            if (evento.target === evento.currentTarget) {
+              setAvisoMacrosAbierto(false);
+            }
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="aviso-macros-titulo"
+            className="w-full max-w-[480px] rounded-t-3xl bg-white p-5 pb-safe shadow-2xl sm:rounded-3xl"
+            onClick={(evento) => evento.stopPropagation()}
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+              <AlertTriangle size={22} aria-hidden="true" />
+            </div>
+
+            <h2
+              id="aviso-macros-titulo"
+              className="mt-3 text-lg font-bold tracking-tight text-slate-900"
+            >
+              ¿Ajustar macronutrientes manualmente?
+            </h2>
+
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Los valores actuales son los recomendados para tu perfil y objetivo.
+              Modificarlos manualmente puede alejarte de un reparto equilibrado.
+            </p>
+
+            <p className="mt-2 rounded-2xl bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-500">
+              Si continúas, podrás ajustar los tres macronutrientes mediante barras
+              deslizantes dentro de límites fisiológicos seguros para evitar
+              extremos perjudiciales.
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAvisoMacrosAbierto(false)}
+                className="boton-secundario"
+              >
+                Atrás
+              </button>
+              <button
+                type="button"
+                onClick={confirmarEdicionManualMacros}
+                className="boton-primario"
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
