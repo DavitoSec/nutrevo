@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   Camera,
   Check,
+  ChefHat,
   Loader2,
   PencilLine,
+  Plus,
   RefreshCw,
   ScanBarcode,
   Search,
@@ -70,7 +72,13 @@ function esErrorLecturaPorFotograma(error) {
   );
 }
 
-function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
+function BarcodeScanner({
+  recetaActiva = false,
+  resetEscaneoClave = 0,
+  onAgregarARecetaDirecto,
+  onAbrirEditorProducto,
+  onAbrirManual,
+}) {
   const [estadoCamara, setEstadoCamara] = useState('inactiva');
   const [errorCamara, setErrorCamara] = useState('');
   const [codigoInput, setCodigoInput] = useState('');
@@ -84,6 +92,7 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
   const sesionCamaraRef = useRef(0);
   const consultaAbortRef = useRef(null);
   const montadoRef = useRef(true);
+  const resetPrevioRef = useRef(resetEscaneoClave);
 
   const detenerCamara = useCallback(() => {
     sesionCamaraRef.current += 1;
@@ -243,12 +252,18 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
     buscarCodigo(codigoInput);
   };
 
-  const reiniciarEscaneo = () => {
+  const reiniciarEscaneo = useCallback(() => {
     setProducto(null);
     setErrorConsulta('');
     setCodigoInput('');
     iniciarCamara();
-  };
+  }, [iniciarCamara]);
+
+  useEffect(() => {
+    if (resetPrevioRef.current === resetEscaneoClave) return;
+    resetPrevioRef.current = resetEscaneoClave;
+    reiniciarEscaneo();
+  }, [resetEscaneoClave, reiniciarEscaneo]);
 
   const atajosGramos = useMemo(() => {
     if (!producto) return ATAJOS_GRAMOS_BASE;
@@ -274,8 +289,8 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
     [producto, gramosConsumidos]
   );
 
-  const confirmarParaEditor = () => {
-    if (!producto || nutrientesCalculados.gramos <= 0) return;
+  const construirDatosProducto = () => {
+    if (!producto || nutrientesCalculados.gramos <= 0) return null;
 
     const etiquetaGramos = `${formatearNumero(nutrientesCalculados.gramos)} g`;
     const partesNota = [`Código ${producto.codigo}`, etiquetaGramos];
@@ -283,8 +298,9 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
       partesNota.push(`Porción envase: ${producto.tamanoPorcionTexto}`);
     }
 
-    onAbrirEditorProducto?.({
+    return {
       nombre: `${producto.nombre} (${etiquetaGramos})`.slice(0, 160),
+      gramos: nutrientesCalculados.gramos,
       calorias: nutrientesCalculados.calorias,
       proteinas: nutrientesCalculados.proteinas,
       carbohidratos: nutrientesCalculados.carbohidratos,
@@ -306,7 +322,23 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
       ],
       nota: partesNota.join(' · ').slice(0, 500),
       imagen: null,
-    });
+    };
+  };
+
+  const confirmarParaEditor = () => {
+    const datos = construirDatosProducto();
+    if (!datos) return;
+    onAbrirEditorProducto?.(datos);
+  };
+
+  const anadirARecetaYContinuar = () => {
+    const datos = construirDatosProducto();
+    if (!datos) return;
+
+    const resultado = onAgregarARecetaDirecto?.(datos);
+    if (resultado && resultado.ok === false) return;
+
+    reiniciarEscaneo();
   };
 
   return (
@@ -474,6 +506,15 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
         </section>
       ) : (
         <section className="tarjeta space-y-4">
+          {recetaActiva ? (
+            <div className="flex items-center gap-2 rounded-2xl border border-marca-200 bg-marca-50/80 px-3 py-2 text-xs font-medium text-marca-800">
+              <ChefHat size={16} className="shrink-0 text-marca-700" aria-hidden="true" />
+              <span>
+                <strong>Modo Receta activo:</strong> ajusta los gramos y añádelo para seguir escaneando códigos.
+              </span>
+            </div>
+          ) : null}
+
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-marca-600">
@@ -516,7 +557,12 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
               <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
               <span>
                 Open Food Facts no tiene información nutricional registrada para este producto. Pulsa{' '}
-                <strong>Revisar y ajustar plato</strong> para completar calorías y macros manualmente.
+                <strong>
+                  {recetaActiva
+                    ? 'Completar datos y añadir a receta'
+                    : 'Revisar y ajustar plato'}
+                </strong>{' '}
+                para completar calorías y macros manualmente.
               </span>
             </div>
           ) : producto.datosIncompletos ? (
@@ -609,24 +655,61 @@ function BarcodeScanner({ onAbrirEditorProducto, onAbrirManual }) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={confirmarParaEditor}
-            disabled={nutrientesCalculados.gramos <= 0}
-            className="boton-primario"
-          >
-            <Check size={18} aria-hidden="true" />
-            Revisar y ajustar plato
-          </button>
+          {recetaActiva && !producto.sinDatosNutricionales ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={anadirARecetaYContinuar}
+                disabled={nutrientesCalculados.gramos <= 0}
+                className="boton-primario"
+              >
+                <Plus size={18} aria-hidden="true" />
+                Añadir a la receta y escanear otro
+              </button>
 
-          <button
-            type="button"
-            onClick={reiniciarEscaneo}
-            className="boton-secundario"
-          >
-            <ScanBarcode size={18} aria-hidden="true" />
-            Escanear otro código
-          </button>
+              <button
+                type="button"
+                onClick={confirmarParaEditor}
+                disabled={nutrientesCalculados.gramos <= 0}
+                className="boton-secundario"
+              >
+                <PencilLine size={18} aria-hidden="true" />
+                Editar detalles antes de añadir
+              </button>
+
+              <button
+                type="button"
+                onClick={reiniciarEscaneo}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl px-4 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+              >
+                <ScanBarcode size={16} aria-hidden="true" />
+                Escanear otro código sin añadir
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={confirmarParaEditor}
+                disabled={nutrientesCalculados.gramos <= 0}
+                className="boton-primario"
+              >
+                <Check size={18} aria-hidden="true" />
+                {recetaActiva
+                  ? 'Completar datos y añadir a receta'
+                  : 'Revisar y ajustar plato'}
+              </button>
+
+              <button
+                type="button"
+                onClick={reiniciarEscaneo}
+                className="boton-secundario"
+              >
+                <ScanBarcode size={18} aria-hidden="true" />
+                Escanear otro código
+              </button>
+            </>
+          )}
         </section>
       )}
     </div>

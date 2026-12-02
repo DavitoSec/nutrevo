@@ -21,6 +21,10 @@ import {
   normalizarHistorialHidratacion,
 } from '../utils/hydrationCalc.js';
 import {
+  fusionarHistorialCardio,
+  normalizarHistorialCardio,
+} from '../utils/cardioUtils.js';
+import {
   estaDisponibleIDB,
   guardarColeccionIDB,
   guardarImagenesLoteIDB,
@@ -282,6 +286,9 @@ export function crearRespaldo() {
     }
     if (!Object.prototype.hasOwnProperty.call(datos, 'nutriscan_hidratacion')) {
       datos.nutriscan_hidratacion = '{}';
+    }
+    if (!Object.prototype.hasOwnProperty.call(datos, 'nutriscan_cardio')) {
+      datos.nutriscan_cardio = '{}';
     }
 
     return {
@@ -878,6 +885,16 @@ export async function importarRespaldo(entrada, opciones = {}) {
             );
         coleccionesParaIDB.push({ clave, valor: combinadaHidratacion });
         serializado = JSON.stringify(combinadaHidratacion);
+      } else if (clave === 'nutriscan_cardio') {
+        const importadoCardio = parsearJsonSeguro(valor, {});
+        const existenteCardio = reemplazar
+          ? {}
+          : parsearJsonSeguro(window.localStorage.getItem(clave), {});
+        const combinadoCardio = reemplazar
+          ? normalizarHistorialCardio(importadoCardio)
+          : fusionarHistorialCardio(existenteCardio, importadoCardio);
+        coleccionesParaIDB.push({ clave, valor: combinadoCardio });
+        serializado = JSON.stringify(combinadoCardio);
       } else {
         serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
       }
@@ -1056,6 +1073,7 @@ export async function migrarAlmacenamientoAIDB(customIDB) {
     'nutriscan_favoritos',
     'nutriscan_pesos',
     'nutriscan_hidratacion',
+    'nutriscan_cardio',
   ];
   for (const clave of clavesColeccion) {
     const val = parsearJsonSeguro(window.localStorage.getItem(clave), null);

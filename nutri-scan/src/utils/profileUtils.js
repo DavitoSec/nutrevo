@@ -14,12 +14,12 @@ import {
   limitarRitmoSemanal,
   obtenerRitmoInicial,
   pasosAKm,
-} from './nutritionCalc';
+} from './nutritionCalc.js';
 import {
   HORA_DESPERTAR_DEFECTO,
   HORA_DORMIR_DEFECTO,
   normalizarHoraHHMM,
-} from './hydrationCalc';
+} from './hydrationCalc.js';
 
 export const PERFIL_PREDETERMINADO = Object.freeze({
   sexo: SEXOS.HOMBRE,
@@ -30,8 +30,8 @@ export const PERFIL_PREDETERMINADO = Object.freeze({
   porcentajeGrasa: '',
   diasEntrenamiento: 3,
   unidadActividad: UNIDADES_ACTIVIDAD.KM,
-  km: 5,
-  pasos: 6500,
+  km: 0,
+  pasos: 0,
   ritmoSemanalKg: 0.45,
   horaDespertar: HORA_DESPERTAR_DEFECTO,
   horaDormir: HORA_DORMIR_DEFECTO,

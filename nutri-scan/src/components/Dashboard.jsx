@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Flame,
+  Footprints,
   LineChart,
+  MapPin,
   Pencil,
   Plus,
+  RotateCcw,
   ScanLine,
   Star,
   Trash2,
@@ -30,6 +34,7 @@ import {
   obtenerFechaLocalISO,
   sumarDias,
 } from '../utils/dateUtils';
+import { UNIDADES_ACTIVIDAD, kmAPasos, pasosAKm } from '../utils/nutritionCalc';
 
 const ESTILOS_MACRO = {
   proteinas: {
@@ -98,6 +103,8 @@ function BarraMacro({ etiqueta, consumido, meta, tipo }) {
 function Dashboard({
   plan,
   perfil,
+  cardioDia,
+  onGuardarCardio,
   hidratacionMeta,
   diaHidratacion,
   estadoHitos,
@@ -124,6 +131,80 @@ function Dashboard({
   const [comidaADuplicar, setComidaADuplicar] = useState(null);
   const [favoritosAbiertos, setFavoritosAbiertos] = useState(false);
   const [filtroToma, setFiltroToma] = useState('Todas');
+
+  const cardioActual = cardioDia || {
+    unidadActividad: perfil?.unidadActividad || UNIDADES_ACTIVIDAD.KM,
+    km: 0,
+    pasos: 0,
+  };
+  const unidadCardio =
+    cardioActual.unidadActividad === UNIDADES_ACTIVIDAD.PASOS
+      ? UNIDADES_ACTIVIDAD.PASOS
+      : UNIDADES_ACTIVIDAD.KM;
+  const valorNumericoCardio =
+    unidadCardio === UNIDADES_ACTIVIDAD.PASOS
+      ? Math.round(Number(cardioActual.pasos) || 0)
+      : Number(cardioActual.km) || 0;
+
+  const [textoCardio, setTextoCardio] = useState(() =>
+    valorNumericoCardio > 0 ? String(valorNumericoCardio) : ''
+  );
+
+  useEffect(() => {
+    setTextoCardio((anterior) => {
+      const limpio = anterior.trim();
+      if (limpio === '' && valorNumericoCardio === 0) return '';
+      const numAnterior = Number(limpio.replace(',', '.'));
+      if (
+        limpio !== '' &&
+        Number.isFinite(numAnterior) &&
+        numAnterior === valorNumericoCardio
+      ) {
+        return anterior;
+      }
+      return valorNumericoCardio > 0 ? String(valorNumericoCardio) : '';
+    });
+  }, [fecha, unidadCardio, valorNumericoCardio]);
+
+  const actualizarCardioDiario = (nuevoTexto) => {
+    setTextoCardio(nuevoTexto);
+    const limpio = String(nuevoTexto).trim();
+
+    if (limpio === '') {
+      onGuardarCardio?.({
+        unidadActividad: unidadCardio,
+        km: 0,
+        pasos: 0,
+      });
+      return;
+    }
+
+    const valor = Math.max(0, Number(limpio.replace(',', '.')) || 0);
+    if (unidadCardio === UNIDADES_ACTIVIDAD.PASOS) {
+      const pasos = Math.min(200000, Math.round(valor));
+      onGuardarCardio?.({
+        unidadActividad: UNIDADES_ACTIVIDAD.PASOS,
+        pasos,
+        km: Math.round(pasosAKm(pasos) * 100) / 100,
+      });
+    } else {
+      const km = Math.min(150, valor);
+      onGuardarCardio?.({
+        unidadActividad: UNIDADES_ACTIVIDAD.KM,
+        km,
+        pasos: kmAPasos(km),
+      });
+    }
+  };
+
+  const cambiarUnidadCardio = (nuevaUnidad) => {
+    if (nuevaUnidad === unidadCardio) return;
+
+    onGuardarCardio?.({
+      ...cardioActual,
+      unidadActividad: nuevaUnidad,
+    });
+  };
 
   const hoyISO = obtenerFechaLocalISO();
   const ayerISO = obtenerFechaLocalISO(sumarDias(new Date(), -1));
@@ -444,6 +525,123 @@ function Dashboard({
             <Star size={17} className="fill-amber-500 text-amber-500" aria-hidden="true" />
             Favoritos ({favoritos.length})
           </button>
+        </div>
+      </section>
+
+      <section className="tarjeta mt-4" aria-label="Cardio y NEAT del día">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+              <Footprints size={20} aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                Cardio / NEAT de {fecha === hoyISO ? 'hoy' : etiquetaDia.toLowerCase()}
+              </h2>
+              <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                {fecha === hoyISO
+                  ? `Se reinicia cada día a las ${perfil?.horaDormir || '00:00'} (hora de dormir).`
+                  : 'Actividad registrada para el día seleccionado.'}
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800 ring-1 ring-inset ring-sky-200">
+            <Flame size={13} aria-hidden="true" />+
+            {Math.round(Number(planSeguro.kcalCardio) || 0)} kcal
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          {[
+            {
+              id: UNIDADES_ACTIVIDAD.PASOS,
+              etiqueta: 'Pasos',
+              Icono: Footprints,
+            },
+            {
+              id: UNIDADES_ACTIVIDAD.KM,
+              etiqueta: 'Kilómetros',
+              Icono: MapPin,
+            },
+          ].map(({ id, etiqueta, Icono }) => {
+            const activo = unidadCardio === id;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => cambiarUnidadCardio(id)}
+                aria-pressed={activo}
+                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
+                  activo
+                    ? 'border-sky-600 bg-sky-600 text-white'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Icono size={17} aria-hidden="true" />
+                {etiqueta}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-3">
+          <label htmlFor="hoy-cardio-input" className="etiqueta-campo">
+            {unidadCardio === UNIDADES_ACTIVIDAD.KM
+              ? 'Kilómetros realizados'
+              : 'Pasos realizados'}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="hoy-cardio-input"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max={unidadCardio === UNIDADES_ACTIVIDAD.KM ? '150' : '200000'}
+              step={unidadCardio === UNIDADES_ACTIVIDAD.KM ? '0.1' : '100'}
+              placeholder="0"
+              value={textoCardio}
+              onChange={(evento) => actualizarCardioDiario(evento.target.value)}
+              className="campo-base flex-1"
+            />
+            {valorNumericoCardio > 0 ? (
+              <button
+                type="button"
+                onClick={() => actualizarCardioDiario('')}
+                aria-label="Reiniciar cardio del día a cero"
+                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-2xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500"
+              >
+                <RotateCcw size={15} aria-hidden="true" />
+                0
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-2xl bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              Equivalencia
+            </p>
+            <p className="mt-1 text-xs font-semibold text-slate-700">
+              ≈{' '}
+              {unidadCardio === UNIDADES_ACTIVIDAD.KM
+                ? `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 }).format(
+                    cardioActual.pasos
+                  )} pasos`
+                : `${formatearGramos(cardioActual.km)} km`}
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+              Meta diaria
+            </p>
+            <p className="mt-1 text-xs font-semibold text-slate-700">
+              {objetivoCalorico} kcal objetivo
+            </p>
+          </div>
         </div>
       </section>
 

@@ -36,11 +36,114 @@ import {
 import { etiquetaFecha } from '../utils/dateUtils';
 import {
   TOMAS_COMIDA,
+  actualizarPesoElementoReceta,
   calcularTotalesComidas,
   consolidarReceta,
   crearIdComida,
+  obtenerGramosElementoReceta,
   obtenerTomaPorHora,
 } from '../utils/mealUtils';
+
+function ItemRecetaEditable({ elemento, onCambiarPeso, onEditar, onEliminar }) {
+  const gramosActuales = obtenerGramosElementoReceta(elemento);
+  const [textoPeso, setTextoPeso] = useState(() =>
+    gramosActuales !== null ? String(gramosActuales) : ''
+  );
+
+  useEffect(() => {
+    if (gramosActuales === null) return;
+    setTextoPeso((anterior) => {
+      const numAnterior = Number(String(anterior).replace(',', '.'));
+      if (anterior !== '' && Number.isFinite(numAnterior) && numAnterior === gramosActuales) {
+        return anterior;
+      }
+      return String(gramosActuales);
+    });
+  }, [gramosActuales]);
+
+  return (
+    <li className="rounded-2xl bg-white p-2.5 ring-1 ring-inset ring-slate-200">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          {elemento.imagen ? (
+            <img
+              src={elemento.imagen}
+              alt={`Miniatura de ${elemento.nombre}`}
+              className="h-10 w-10 shrink-0 rounded-xl object-cover"
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-slate-900">
+              {elemento.nombre}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              <strong className="font-semibold text-slate-700">
+                {elemento.calorias} kcal
+              </strong>{' '}
+              · P {elemento.proteinas} g · C {elemento.carbohidratos} g · G{' '}
+              {elemento.grasas} g
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onEditar(elemento)}
+            aria-label={`Editar ${elemento.nombre}`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <PencilLine size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEliminar(elemento.id)}
+            aria-label={`Quitar ${elemento.nombre} de la receta`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-600 transition hover:bg-rose-50"
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {gramosActuales !== null ? (
+        <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+          <label className="flex items-center gap-1.5 text-xs text-slate-600">
+            <span className="font-medium text-slate-500">Peso:</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max="5000"
+              step="1"
+              aria-label={`Peso en gramos de ${elemento.nombre}`}
+              value={textoPeso}
+              onChange={(evento) => {
+                const crudo = evento.target.value;
+                setTextoPeso(crudo);
+                if (crudo.trim() === '') return;
+                const valor = Number(crudo.replace(',', '.'));
+                if (Number.isFinite(valor) && valor >= 0) {
+                  onCambiarPeso(elemento.id, valor);
+                }
+              }}
+              onBlur={() => {
+                if (textoPeso.trim() === '' && gramosActuales !== null) {
+                  setTextoPeso(String(gramosActuales));
+                }
+              }}
+              className="min-h-11 w-20 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-sm font-semibold text-slate-900 focus:border-marca-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-marca-200"
+            />
+            <span className="font-semibold text-slate-500">g</span>
+          </label>
+          <span className="text-[11px] text-slate-400">
+            Recalcula macros al instante
+          </span>
+        </div>
+      ) : null}
+    </li>
+  );
+}
 
 function MealScanner({
   fecha,
@@ -68,6 +171,7 @@ function MealScanner({
     Array.isArray(recetaItems) && recetaItems.length > 0
   );
   const [avisoReceta, setAvisoReceta] = useState('');
+  const [resetBarcodeClave, setResetBarcodeClave] = useState(0);
 
   const itemsRecetaSeguros = Array.isArray(recetaItems) ? recetaItems : [];
   const totalesReceta = calcularTotalesComidas(itemsRecetaSeguros);
@@ -255,6 +359,57 @@ function MealScanner({
     });
   };
 
+  const agregarElementoAReceta = (comida, idExistente = null) => {
+    const nuevoElemento = {
+      ...comida,
+      id: idExistente || crearIdComida(),
+    };
+    const exito = setRecetaItems((anterior) => {
+      const lista = Array.isArray(anterior) ? anterior : [];
+      if (idExistente) {
+        return lista.map((item) => (item.id === idExistente ? nuevoElemento : item));
+      }
+      return [...lista, nuevoElemento];
+    });
+
+    if (exito === false) {
+      return {
+        ok: false,
+        error:
+          'No hay espacio suficiente en almacenamiento local para añadir el ingrediente.',
+      };
+    }
+
+    setAvisoReceta(
+      idExistente
+        ? `"${nuevoElemento.nombre}" actualizado en la receta.`
+        : `"${nuevoElemento.nombre}" añadido a la receta en curso.`
+    );
+    return { ok: true, elemento: nuevoElemento };
+  };
+
+  const cambiarPesoElementoReceta = (idElemento, nuevosGramos) => {
+    setRecetaItems((anterior) => {
+      const lista = Array.isArray(anterior) ? anterior : [];
+      return lista.map((item) =>
+        item.id === idElemento ? actualizarPesoElementoReceta(item, nuevosGramos) : item
+      );
+    });
+  };
+
+  const editarElementoReceta = (elemento) => {
+    setError('');
+    setEditor({
+      modo: 'receta_ingrediente',
+      editarId: elemento.id,
+      comida: {
+        ...elemento,
+        toma: tomaSeleccionada,
+      },
+      confianza: null,
+    });
+  };
+
   const eliminarElementoReceta = (idElemento) => {
     setRecetaItems((anterior) => {
       const lista = Array.isArray(anterior) ? anterior : [];
@@ -283,31 +438,26 @@ function MealScanner({
 
   const guardarComida = (comida) => {
     if (editor?.modo === 'receta_ingrediente') {
-      const nuevoElemento = {
-        ...comida,
-        id: comida?.id || crearIdComida(),
-      };
-      const exito = setRecetaItems((anterior) => {
-        const lista = Array.isArray(anterior) ? anterior : [];
-        return [...lista, nuevoElemento];
-      });
+      const resultado = agregarElementoAReceta(comida, editor?.editarId || null);
 
-      if (exito === false) {
+      if (!resultado.ok) {
         setEditor((anterior) =>
           anterior
             ? {
                 ...anterior,
-                error:
-                  'No hay espacio suficiente en almacenamiento local para añadir el ingrediente.',
+                error: resultado.error,
               }
             : anterior
         );
         return { ok: false };
       }
 
+      const veniaDeEdicionInterna = Boolean(editor?.editarId);
       setEditor(null);
       reiniciar();
-      setAvisoReceta(`"${nuevoElemento.nombre}" añadido a la receta en curso.`);
+      if (modoEscaner === 'codigo_barras' && !veniaDeEdicionInterna) {
+        setResetBarcodeClave((valor) => valor + 1);
+      }
       return { ok: true };
     }
 
@@ -420,7 +570,9 @@ function MealScanner({
             </div>
             <p className="mt-1 text-xs leading-5 text-slate-500">
               {recetaActiva
-                ? 'Escanea con IA, código de barras o añade alimentos seguidos; al final los agruparás en un solo plato.'
+                ? modoEscaner === 'codigo_barras'
+                  ? 'Escanea varios códigos de barras seguidos; ajusta los gramos de cada producto arriba o justo antes de añadirlo.'
+                  : 'Escanea con IA, código de barras o añade alimentos seguidos; al final los agruparás en un solo plato.'
                 : 'Actívalo para acumular varios ingredientes antes de guardar una sola comida compuesta.'}
             </p>
           </div>
@@ -473,40 +625,24 @@ function MealScanner({
 
                 <ul className="space-y-2">
                   {itemsRecetaSeguros.map((elemento) => (
-                    <li
+                    <ItemRecetaEditable
                       key={elemento.id}
-                      className="flex items-center justify-between gap-2 rounded-2xl bg-white p-2.5 ring-1 ring-inset ring-slate-200"
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        {elemento.imagen ? (
-                          <img
-                            src={elemento.imagen}
-                            alt={`Miniatura de ${elemento.nombre}`}
-                            className="h-10 w-10 shrink-0 rounded-xl object-cover"
-                          />
-                        ) : null}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-semibold text-slate-900">
-                            {elemento.nombre}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {elemento.calorias} kcal · P {elemento.proteinas} g · C{' '}
-                            {elemento.carbohidratos} g · G {elemento.grasas} g
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => eliminarElementoReceta(elemento.id)}
-                        aria-label={`Quitar ${elemento.nombre} de la receta`}
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-600 transition hover:bg-rose-50"
-                      >
-                        <Trash2 size={16} aria-hidden="true" />
-                      </button>
-                    </li>
+                      elemento={elemento}
+                      onCambiarPeso={cambiarPesoElementoReceta}
+                      onEditar={editarElementoReceta}
+                      onEliminar={eliminarElementoReceta}
+                    />
                   ))}
                 </ul>
+
+                <button
+                  type="button"
+                  onClick={abrirManual}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Añadir ingrediente manual o desde BD
+                </button>
 
                 <div className="grid grid-cols-3 gap-2">
                   <button
@@ -529,9 +665,9 @@ function MealScanner({
             ) : (
               <div className="flex flex-col gap-2 rounded-2xl bg-white p-3 ring-1 ring-inset ring-slate-200/80">
                 <p className="text-xs leading-5 text-slate-600">
-                  Aún no has añadido ingredientes. Usa la cámara con IA, el
-                  código de barras o añade un alimento manualmente o desde la
-                  base de datos.
+                  {modoEscaner === 'codigo_barras'
+                    ? 'Aún no has añadido ingredientes. Escanea tu primer código de barras abajo (puedes añadir varios seguidos) o añade uno manualmente / desde la BD.'
+                    : 'Aún no has añadido ingredientes. Usa la cámara con IA, el código de barras o añade un alimento manualmente o desde la base de datos.'}
                 </p>
                 <button
                   type="button"
@@ -557,6 +693,9 @@ function MealScanner({
           }
         >
           <BarcodeScanner
+            recetaActiva={recetaActiva}
+            resetEscaneoClave={resetBarcodeClave}
+            onAgregarARecetaDirecto={agregarElementoAReceta}
             onAbrirEditorProducto={abrirEditorDesdeCodigo}
             onAbrirManual={abrirManual}
           />

@@ -9,12 +9,9 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Flame,
-  Footprints,
   HelpCircle,
   KeyRound,
   Loader2,
-  MapPin,
   Moon,
   Save,
   Scale,
@@ -34,15 +31,11 @@ import HydrationNotificationsControl from './HydrationNotificationsControl';
 import {
   OBJETIVOS,
   SEXOS,
-  UNIDADES_ACTIVIDAD,
-  calcularKcalCardio,
   calcularPlanNutricional,
   determinarObjetivoPorPeso,
-  kmAPasos,
   limitarRitmoSemanal,
   obtenerRangoRitmo,
   obtenerRitmoInicial,
-  pasosAKm,
 } from '../utils/nutritionCalc';
 import { normalizarPerfil } from '../utils/profileUtils';
 import {
@@ -127,9 +120,6 @@ function perfilAFormulario(perfil) {
         ? String(perfil.porcentajeGrasa)
         : '',
     diasEntrenamiento: String(perfil.diasEntrenamiento),
-    unidadActividad: perfil.unidadActividad,
-    km: String(perfil.km),
-    pasos: String(perfil.pasos),
     ritmoSemanalKg: perfil.ritmoSemanalKg,
     horaDespertar: perfil.horaDespertar || HORA_DESPERTAR_DEFECTO,
     horaDormir: perfil.horaDormir || HORA_DORMIR_DEFECTO,
@@ -238,17 +228,13 @@ function ProfileSettings({
         pesoObjetivoKg: pesoObjetivo || pesoActual,
         alturaCm: altura,
         diasEntrenamiento,
-        unidadActividad: formulario.unidadActividad,
-        km: aNumero(formulario.km),
-        pasos: aNumero(formulario.pasos),
+        km: 0,
+        pasos: 0,
         ritmoSemanalKg: ritmoSemanal,
         fechaInicio: new Date(),
       }),
     [
       formulario.sexo,
-      formulario.unidadActividad,
-      formulario.km,
-      formulario.pasos,
       edad,
       pesoActual,
       pesoObjetivo,
@@ -258,21 +244,6 @@ function ProfileSettings({
     ]
   );
 
-  const kmEquivalentes =
-    formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM
-      ? aNumero(formulario.km)
-      : pasosAKm(aNumero(formulario.pasos));
-  const pasosEquivalentes =
-    formulario.unidadActividad === UNIDADES_ACTIVIDAD.PASOS
-      ? Math.round(aNumero(formulario.pasos))
-      : kmAPasos(aNumero(formulario.km));
-  const kcalCardio = calcularKcalCardio({
-    pesoKg: pesoActual,
-    unidad: formulario.unidadActividad,
-    km: aNumero(formulario.km),
-    pasos: aNumero(formulario.pasos),
-  });
-
   const planHidratacion = useMemo(
     () =>
       calcularAguaRecomendada({
@@ -281,9 +252,8 @@ function ProfileSettings({
         sexo: formulario.sexo,
         porcentajeGrasa: formulario.porcentajeGrasa,
         diasEntrenamiento,
-        unidadActividad: formulario.unidadActividad,
-        km: aNumero(formulario.km),
-        pasos: aNumero(formulario.pasos),
+        km: 0,
+        pasos: 0,
       }),
     [
       pesoActual,
@@ -291,9 +261,6 @@ function ProfileSettings({
       formulario.sexo,
       formulario.porcentajeGrasa,
       diasEntrenamiento,
-      formulario.unidadActividad,
-      formulario.km,
-      formulario.pasos,
     ]
   );
 
@@ -344,47 +311,6 @@ function ProfileSettings({
       if (!anteriores[campo]) return anteriores;
       const copia = { ...anteriores };
       delete copia[campo];
-      return copia;
-    });
-  };
-
-  const actualizarCardio = (valor) => {
-    const texto = String(valor);
-
-    if (formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM) {
-      const km = Math.max(0, aNumero(texto));
-      setFormulario((anterior) => ({
-        ...anterior,
-        km: texto,
-        pasos: String(kmAPasos(km)),
-      }));
-    } else {
-      const pasos = Math.max(0, Math.round(aNumero(texto)));
-      setFormulario((anterior) => ({
-        ...anterior,
-        pasos: texto,
-        km: String(Math.round(pasosAKm(pasos) * 100) / 100),
-      }));
-    }
-
-    setMensajePerfil('');
-    setErrores((anteriores) => {
-      if (!anteriores.cardio) return anteriores;
-      const copia = { ...anteriores };
-      delete copia.cardio;
-      return copia;
-    });
-  };
-
-  const cambiarUnidad = (unidad) => {
-    if (formulario.unidadActividad === unidad) return;
-
-    setFormulario((anterior) => ({ ...anterior, unidadActividad: unidad }));
-    setMensajePerfil('');
-    setErrores((anteriores) => {
-      if (!anteriores.cardio) return anteriores;
-      const copia = { ...anteriores };
-      delete copia.cardio;
       return copia;
     });
   };
@@ -489,16 +415,6 @@ function ProfileSettings({
       nuevosErrores.diasEntrenamiento = 'Elige entre 0 y 7 días de fuerza.';
     }
 
-    if (
-      aNumero(formulario.km) < 0 ||
-      aNumero(formulario.km) > 150 ||
-      aNumero(formulario.pasos) < 0 ||
-      aNumero(formulario.pasos) > 200000
-    ) {
-      nuevosErrores.cardio =
-        'Revisa la actividad diaria: máximo 150 km o 200.000 pasos.';
-    }
-
     setErrores(nuevosErrores);
     return nuevosErrores;
   };
@@ -524,9 +440,9 @@ function ProfileSettings({
           ? ''
           : aNumero(formulario.porcentajeGrasa),
       diasEntrenamiento,
-      unidadActividad: formulario.unidadActividad,
-      km: aNumero(formulario.km),
-      pasos: aNumero(formulario.pasos),
+      unidadActividad: perfil.unidadActividad,
+      km: 0,
+      pasos: 0,
       ritmoSemanalKg: ritmoSemanal,
       horaDespertar: formulario.horaDespertar,
       horaDormir: formulario.horaDormir,
@@ -1169,119 +1085,14 @@ function ProfileSettings({
         </section>
 
         <section className="tarjeta">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-              <Footprints size={20} aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold tracking-tight text-slate-900">
-                Cardio y NEAT diario
-              </h2>
-              <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                Pasos o kilómetros habituales fuera del entrenamiento.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            {[
-              {
-                id: UNIDADES_ACTIVIDAD.PASOS,
-                etiqueta: 'Pasos',
-                Icono: Footprints,
-              },
-              {
-                id: UNIDADES_ACTIVIDAD.KM,
-                etiqueta: 'Kilómetros',
-                Icono: MapPin,
-              },
-            ].map(({ id, etiqueta, Icono }) => {
-              const activo = formulario.unidadActividad === id;
-
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => cambiarUnidad(id)}
-                  aria-pressed={activo}
-                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 ${
-                    activo
-                      ? 'border-sky-600 bg-sky-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Icono size={17} aria-hidden="true" />
-                  {etiqueta}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-4">
-            <label htmlFor="perfil-cardio" className="etiqueta-campo">
-              {formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM
-                ? 'Kilómetros diarios'
-                : 'Pasos diarios'}
-            </label>
-            <input
-              id="perfil-cardio"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              max={
-                formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM
-                  ? '150'
-                  : '200000'
-              }
-              step={formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM ? '0.1' : '100'}
-              value={
-                formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM
-                  ? formulario.km
-                  : formulario.pasos
-              }
-              onChange={(evento) => actualizarCardio(evento.target.value)}
-              className="campo-base"
-            />
-            <ErrorCampo mensaje={errores.cardio} />
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <div className="rounded-2xl bg-slate-50 px-3 py-2.5">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                Equivalencia
-              </p>
-              <p className="mt-1 text-xs font-semibold text-slate-700">
-                ≈{' '}
-                {formulario.unidadActividad === UNIDADES_ACTIVIDAD.KM
-                  ? `${NUMERO_ES.format(pasosEquivalentes)} pasos`
-                  : `${DECIMAL_ES.format(kmEquivalentes)} km`}
-              </p>
-            </div>
-
-            <div className="rounded-2xl bg-sky-50 px-3 py-2.5">
-              <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-sky-700">
-                <Flame size={12} aria-hidden="true" />
-                Gasto extra
-              </p>
-              <p className="mt-1 text-xs font-semibold text-sky-800">
-                +{formatearKcal(kcalCardio)} kcal/día
-              </p>
-            </div>
-          </div>
-
-          <p className="mt-2 text-[11px] text-slate-400">
-            Conversión aplicada: 1 km = 1.300 pasos.
-          </p>
-        </section>
-
-        <section className="tarjeta">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold tracking-tight text-slate-900">
-                Macronutrientes diarios
+                Macronutrientes base
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Reparto calculado sobre tus calorías objetivo.
+                Meta base sin cardio; al registrar pasos o km en Hoy se sumarán
+                automáticamente.
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
@@ -1345,8 +1156,9 @@ function ProfileSettings({
               </div>
               <p className="mt-0.5 text-xs leading-5 text-slate-500">
                 Base {formatearAguaLitros(planHidratacion.baseMl)} + Fuerza{' '}
-                {formatearAguaLitros(planHidratacion.fuerzaMl)} + Cardio{' '}
-                {formatearAguaLitros(planHidratacion.cardioMl)}.
+                {formatearAguaLitros(planHidratacion.fuerzaMl)} (el cardio de Hoy
+                suma agua extra). A esta hora de dormir también se reinicia tu
+                cardio diario.
               </p>
             </div>
           </div>

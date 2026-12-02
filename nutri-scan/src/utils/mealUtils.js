@@ -523,6 +523,172 @@ export function proponerNombreReceta(elementos = []) {
   return `${primero} con ${intermedios} y ${ultimo}`.slice(0, 160);
 }
 
+function formatearGramosEtiqueta(valor) {
+  return new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(
+    Math.max(0, aNumero(valor))
+  );
+}
+
+/**
+ * Obtiene el peso total en gramos de un elemento añadido a una receta
+ * (a partir de sus ingredientes o de su campo `gramos`), o `null` si no aplica.
+ *
+ * @param {object} elemento
+ * @returns {number|null}
+ */
+export function obtenerGramosElementoReceta(elemento = {}) {
+  if (!elemento || typeof elemento !== 'object') return null;
+
+  if (Array.isArray(elemento.ingredientes) && elemento.ingredientes.length > 0) {
+    const suma = elemento.ingredientes.reduce(
+      (acc, ing) => acc + Math.max(0, aNumero(ing?.gramos)),
+      0
+    );
+    if (suma > 0) return redondearUnDecimal(suma);
+  }
+
+  if (elemento.gramos !== undefined && aNumero(elemento.gramos) > 0) {
+    return redondearUnDecimal(aNumero(elemento.gramos));
+  }
+
+  return null;
+}
+
+/**
+ * Actualiza el peso en gramos de un elemento de una receta y recalcula
+ * automáticamente sus calorías y macronutrientes (tanto para productos con
+ * valores por 100 g como Open Food Facts / BEDCA como para platos escalables).
+ *
+ * @param {object} elemento
+ * @param {number} nuevosGramos
+ * @returns {object}
+ */
+export function actualizarPesoElementoReceta(elemento = {}, nuevosGramos = 0) {
+  if (!elemento || typeof elemento !== 'object') return elemento;
+
+  const gramosObjetivo = Math.max(0, redondearUnDecimal(aNumero(nuevosGramos)));
+  const nombreOriginal = String(elemento.nombre || 'Ingrediente').trim();
+
+  const actualizarNombreConGramos = (base) => {
+    if (/\(\s*\d+(?:[.,]\d+)?\s*(?:g|ml)\s*\)\s*$/i.test(base)) {
+      return base
+        .replace(
+          /\(\s*\d+(?:[.,]\d+)?\s*(?:g|ml)\s*\)\s*$/i,
+          `(${formatearGramosEtiqueta(gramosObjetivo)} g)`
+        )
+        .slice(0, 160);
+    }
+    return base;
+  };
+
+  if (Array.isArray(elemento.ingredientes) && elemento.ingredientes.length > 0) {
+    let nuevosIngredientes;
+
+    if (elemento.ingredientes.length === 1) {
+      const unico = elemento.ingredientes[0];
+      const tienePor100g =
+        aNumero(unico.calorias_100g ?? unico.calorias100g) > 0 ||
+        aNumero(unico.proteinas_100g ?? unico.proteinas100g) > 0 ||
+        aNumero(unico.carbohidratos_100g ?? unico.carbohidratos100g) > 0 ||
+        aNumero(unico.grasas_100g ?? unico.grasas100g) > 0;
+
+      if (tienePor100g) {
+        nuevosIngredientes = [{ ...unico, gramos: gramosObjetivo }];
+      } else {
+        const gramosPrevios = Math.max(0, aNumero(unico.gramos));
+        const factor = gramosPrevios > 0 ? gramosObjetivo / gramosPrevios : 0;
+        nuevosIngredientes = [
+          {
+            ...unico,
+            gramos: gramosObjetivo,
+            caloriasDirectas: Math.max(
+              0,
+              Math.round(aNumero(unico.caloriasDirectas ?? elemento.calorias) * factor)
+            ),
+            proteinasDirectas: Math.max(
+              0,
+              redondearUnDecimal(
+                aNumero(unico.proteinasDirectas ?? elemento.proteinas) * factor
+              )
+            ),
+            carbohidratosDirectos: Math.max(
+              0,
+              redondearUnDecimal(
+                aNumero(unico.carbohidratosDirectos ?? elemento.carbohidratos) *
+                  factor
+              )
+            ),
+            grasasDirectas: Math.max(
+              0,
+              redondearUnDecimal(
+                aNumero(unico.grasasDirectas ?? elemento.grasas) * factor
+              )
+            ),
+          },
+        ];
+      }
+    } else {
+      const totalPrevio = elemento.ingredientes.reduce(
+        (acc, ing) => acc + Math.max(0, aNumero(ing?.gramos)),
+        0
+      );
+      const factor = totalPrevio > 0 ? gramosObjetivo / totalPrevio : 0;
+
+      nuevosIngredientes = elemento.ingredientes.map((ing) => {
+        const gramosEsc = redondearUnDecimal(Math.max(0, aNumero(ing.gramos)) * factor);
+        if (ing.caloriasDirectas !== undefined) {
+          return {
+            ...ing,
+            gramos: gramosEsc,
+            caloriasDirectas: Math.max(0, Math.round(aNumero(ing.caloriasDirectas) * factor)),
+            proteinasDirectas: Math.max(
+              0,
+              redondearUnDecimal(aNumero(ing.proteinasDirectas) * factor)
+            ),
+            carbohidratosDirectos: Math.max(
+              0,
+              redondearUnDecimal(aNumero(ing.carbohidratosDirectos) * factor)
+            ),
+            grasasDirectas: Math.max(
+              0,
+              redondearUnDecimal(aNumero(ing.grasasDirectas) * factor)
+            ),
+          };
+        }
+        return { ...ing, gramos: gramosEsc };
+      });
+    }
+
+    const totales = sumarIngredientesPlato(nuevosIngredientes);
+    return {
+      ...elemento,
+      nombre: actualizarNombreConGramos(nombreOriginal),
+      gramos: gramosObjetivo,
+      calorias: totales.calorias,
+      proteinas: totales.proteinas,
+      carbohidratos: totales.carbohidratos,
+      grasas: totales.grasas,
+      ingredientes: nuevosIngredientes,
+    };
+  }
+
+  const gramosBase = Math.max(0, aNumero(elemento.gramos));
+  const factor = gramosBase > 0 ? gramosObjetivo / gramosBase : 0;
+
+  return {
+    ...elemento,
+    nombre: actualizarNombreConGramos(nombreOriginal),
+    gramos: gramosObjetivo,
+    calorias: Math.max(0, Math.round(aNumero(elemento.calorias) * factor)),
+    proteinas: Math.max(0, redondearUnDecimal(aNumero(elemento.proteinas) * factor)),
+    carbohidratos: Math.max(
+      0,
+      redondearUnDecimal(aNumero(elemento.carbohidratos) * factor)
+    ),
+    grasas: Math.max(0, redondearUnDecimal(aNumero(elemento.grasas) * factor)),
+  };
+}
+
 /**
  * Consolida varios alimentos o sub-platos acumulados en una única receta lista
  * para revisar, editar o guardar.
@@ -552,13 +718,20 @@ export function consolidarReceta(elementos = [], opciones = {}) {
     if (Array.isArray(item.ingredientes) && item.ingredientes.length > 0) {
       for (const sub of item.ingredientes) {
         ingredientesConsolidados.push(
-          normalizarIngrediente(sub, ingredientesConsolidados.length)
+          normalizarIngrediente(
+            {
+              ...sub,
+              id: `rec-${i}-${ingredientesConsolidados.length}-${Date.now()}`,
+            },
+            ingredientesConsolidados.length
+          )
         );
       }
     } else {
       ingredientesConsolidados.push(
         normalizarIngrediente(
           {
+            id: `rec-${i}-${ingredientesConsolidados.length}-${Date.now()}`,
             nombre: item.nombre || 'Ingrediente',
             fuente: 'Manual',
             gramos: aNumero(item.gramos),
@@ -684,6 +857,8 @@ export default {
   sumarIngredientesPlato,
   resolverIngredientesDesdeBD,
   proponerNombreReceta,
+  obtenerGramosElementoReceta,
+  actualizarPesoElementoReceta,
   consolidarReceta,
   aligerarRegistroConImagen,
   rehidratarRegistroConImagen,

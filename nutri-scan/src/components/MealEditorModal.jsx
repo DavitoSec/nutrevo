@@ -88,6 +88,7 @@ function MealEditorModal({
   const [formulario, setFormulario] = useState({
     nombre: '',
     toma: obtenerTomaPorHora(),
+    gramos: '',
     calorias: '',
     proteinas: '',
     carbohidratos: '',
@@ -96,6 +97,7 @@ function MealEditorModal({
     imagen: null,
   });
   const [valoresBase, setValoresBase] = useState({
+    gramos: 0,
     calorias: 0,
     proteinas: 0,
     carbohidratos: 0,
@@ -103,6 +105,7 @@ function MealEditorModal({
   });
   const [factorActivo, setFactorActivo] = useState(1);
   const [baseBloqueada, setBaseBloqueada] = useState(true);
+  const [escalarPorFormulario, setEscalarPorFormulario] = useState(false);
   const [error, setError] = useState('');
   const [marcarFavorito, setMarcarFavorito] = useState(false);
   const [ingredientes, setIngredientes] = useState([]);
@@ -113,12 +116,23 @@ function MealEditorModal({
   useEffect(() => {
     if (!abierto) return undefined;
 
+    const listaIngredientes = normalizarListaIngredientes(
+      comidaInicial?.ingredientes || []
+    );
+    const gramosInicial =
+      comidaInicial?.gramos !== undefined &&
+      comidaInicial?.gramos !== null &&
+      aNumero(comidaInicial.gramos) > 0
+        ? String(comidaInicial.gramos)
+        : '';
+
     const inicial = {
       nombre: comidaInicial?.nombre || '',
       toma: normalizarToma(
         comidaInicial?.toma,
         comidaInicial?.creadoEn || new Date()
       ),
+      gramos: gramosInicial,
       calorias:
         comidaInicial?.calorias !== undefined && comidaInicial?.calorias !== null
           ? String(comidaInicial.calorias)
@@ -140,25 +154,26 @@ function MealEditorModal({
       imagen: comidaInicial?.imagen || imagenInicial || null,
     };
 
-    const listaIngredientes = normalizarListaIngredientes(
-      comidaInicial?.ingredientes || []
-    );
+    const tieneValoresIniciales = [
+      inicial.calorias,
+      inicial.proteinas,
+      inicial.carbohidratos,
+      inicial.grasas,
+    ].some((valor) => aNumero(valor) > 0);
 
     setFormulario(inicial);
     setIngredientes(listaIngredientes);
     setIngredientesBase(listaIngredientes);
     setValoresBase({
+      gramos: aNumero(inicial.gramos),
       calorias: aNumero(inicial.calorias),
       proteinas: aNumero(inicial.proteinas),
       carbohidratos: aNumero(inicial.carbohidratos),
       grasas: aNumero(inicial.grasas),
     });
-    setFactorActivo(1);
-    setBaseBloqueada(
-      [inicial.calorias, inicial.proteinas, inicial.carbohidratos, inicial.grasas].some(
-        (valor) => aNumero(valor) > 0
-      )
-    );
+    setFactorActivo(tieneValoresIniciales ? 1 : null);
+    setBaseBloqueada(tieneValoresIniciales);
+    setEscalarPorFormulario(false);
     setError('');
     setMarcarFavorito(false);
     setContextoBD(null);
@@ -188,12 +203,20 @@ function MealEditorModal({
   if (!abierto) return null;
 
   const textos = TEXTOS_MODO[modo] || TEXTOS_MODO.nueva;
+  const hayCampoLleno = (valor) => String(valor ?? '').trim() !== '';
   const puedeEscalar =
-    ingredientesBase.length > 0 ||
-    valoresBase.calorias > 0 ||
-    valoresBase.proteinas > 0 ||
-    valoresBase.carbohidratos > 0 ||
-    valoresBase.grasas > 0;
+    ingredientesBase.length > 0 && !escalarPorFormulario
+      ? formulario.nombre.trim().length > 0 &&
+        (aNumero(formulario.calorias) > 0 || ingredientesBase.length > 0)
+      : formulario.nombre.trim().length > 0 &&
+        hayCampoLleno(formulario.calorias) &&
+        aNumero(formulario.calorias) > 0 &&
+        hayCampoLleno(formulario.proteinas) &&
+        aNumero(formulario.proteinas) >= 0 &&
+        hayCampoLleno(formulario.carbohidratos) &&
+        aNumero(formulario.carbohidratos) >= 0 &&
+        hayCampoLleno(formulario.grasas) &&
+        aNumero(formulario.grasas) >= 0;
 
   const sincronizarTotalesDesdeIngredientes = (nuevaLista, actualizarBase = true) => {
     const totales = sumarIngredientesPlato(nuevaLista);
@@ -202,12 +225,14 @@ function MealEditorModal({
     if (actualizarBase) {
       setIngredientesBase(nuevaLista);
       setValoresBase({
+        gramos: aNumero(formulario.gramos),
         calorias: totales.calorias,
         proteinas: totales.proteinas,
         carbohidratos: totales.carbohidratos,
         grasas: totales.grasas,
       });
       setFactorActivo(1);
+      setEscalarPorFormulario(false);
     }
 
     setFormulario((anterior) => ({
@@ -239,29 +264,47 @@ function MealEditorModal({
     const siguiente = { ...formulario, [campo]: valor };
     setFormulario(siguiente);
 
-    if (['calorias', 'proteinas', 'carbohidratos', 'grasas'].includes(campo)) {
+    if (
+      ['gramos', 'calorias', 'proteinas', 'carbohidratos', 'grasas'].includes(campo)
+    ) {
       setFactorActivo(null);
-
-      // En una comida manual, los valores escritos pasan a ser la base de la
-      // escala hasta que se pulse un factor de ración.
-      if (!baseBloqueada) {
-        setValoresBase({
-          calorias: aNumero(siguiente.calorias),
-          proteinas: aNumero(siguiente.proteinas),
-          carbohidratos: aNumero(siguiente.carbohidratos),
-          grasas: aNumero(siguiente.grasas),
-        });
+      setBaseBloqueada(false);
+      if (ingredientesBase.length > 0 && campo !== 'gramos') {
+        setEscalarPorFormulario(true);
       }
+      setValoresBase({
+        gramos: aNumero(siguiente.gramos),
+        calorias: aNumero(siguiente.calorias),
+        proteinas: aNumero(siguiente.proteinas),
+        carbohidratos: aNumero(siguiente.carbohidratos),
+        grasas: aNumero(siguiente.grasas),
+      });
     }
 
     setError('');
   };
 
   const aplicarFactor = (factor) => {
+    if (!puedeEscalar) return;
+
+    const baseActual = baseBloqueada
+      ? valoresBase
+      : {
+          gramos: aNumero(formulario.gramos),
+          calorias: aNumero(formulario.calorias),
+          proteinas: aNumero(formulario.proteinas),
+          carbohidratos: aNumero(formulario.carbohidratos),
+          grasas: aNumero(formulario.grasas),
+        };
+
+    if (!baseBloqueada) {
+      setValoresBase(baseActual);
+    }
+
     setFactorActivo(factor);
     setBaseBloqueada(true);
 
-    if (ingredientesBase.length > 0) {
+    if (ingredientesBase.length > 0 && !escalarPorFormulario) {
       const escalados = ingredientesBase.map((item) => {
         const gramosEscalados = Math.max(
           0,
@@ -309,12 +352,16 @@ function MealEditorModal({
 
     setFormulario((anterior) => ({
       ...anterior,
-      calorias: String(Math.round(valoresBase.calorias * factor)),
-      proteinas: String(redondearUnDecimal(valoresBase.proteinas * factor)),
+      gramos:
+        baseActual.gramos > 0
+          ? String(redondearUnDecimal(baseActual.gramos * factor))
+          : anterior.gramos,
+      calorias: String(Math.round(baseActual.calorias * factor)),
+      proteinas: String(redondearUnDecimal(baseActual.proteinas * factor)),
       carbohidratos: String(
-        redondearUnDecimal(valoresBase.carbohidratos * factor)
+        redondearUnDecimal(baseActual.carbohidratos * factor)
       ),
-      grasas: String(redondearUnDecimal(valoresBase.grasas * factor)),
+      grasas: String(redondearUnDecimal(baseActual.grasas * factor)),
     }));
     setError('');
   };
@@ -352,8 +399,63 @@ function MealEditorModal({
       nota: formulario.nota.trim().slice(0, 500),
     };
 
+    const gramosManuales = aNumero(formulario.gramos);
+    if (gramosManuales > 0) {
+      resultado.gramos = redondearUnDecimal(gramosManuales);
+    }
+
     if (ingredientes.length > 0) {
-      resultado.ingredientes = ingredientes;
+      // Si el producto tenía un único ingrediente cuyos valores por 100 g venían
+      // a cero o fueron editados manualmente en el formulario, los sincronizamos
+      // para que editar su peso después en una receta mantenga sus macros reales.
+      let ingredientesSincronizados = ingredientes;
+      if (ingredientes.length === 1) {
+        const unico = ingredientes[0];
+        const totalesIng = sumarIngredientesPlato([unico]);
+        const difiere =
+          Math.abs(totalesIng.calorias - resultado.calorias) > 1 ||
+          Math.abs(totalesIng.proteinas - resultado.proteinas) > 0.2 ||
+          Math.abs(totalesIng.carbohidratos - resultado.carbohidratos) > 0.2 ||
+          Math.abs(totalesIng.grasas - resultado.grasas) > 0.2;
+
+        if (difiere) {
+          const g = aNumero(unico.gramos);
+          if (g > 0) {
+            const factor100 = 100 / g;
+            ingredientesSincronizados = [
+              {
+                ...unico,
+                calorias_100g: Math.max(0, Math.round(resultado.calorias * factor100)),
+                proteinas_100g: Math.max(
+                  0,
+                  redondearUnDecimal(resultado.proteinas * factor100)
+                ),
+                carbohidratos_100g: Math.max(
+                  0,
+                  redondearUnDecimal(resultado.carbohidratos * factor100)
+                ),
+                grasas_100g: Math.max(
+                  0,
+                  redondearUnDecimal(resultado.grasas * factor100)
+                ),
+                estadoMatch: unico.alimentoId ? unico.estadoMatch : 'manual',
+              },
+            ];
+          } else {
+            ingredientesSincronizados = [
+              {
+                ...unico,
+                caloriasDirectas: resultado.calorias,
+                proteinasDirectas: resultado.proteinas,
+                carbohidratosDirectos: resultado.carbohidratos,
+                grasasDirectas: resultado.grasas,
+                estadoMatch: 'manual',
+              },
+            ];
+          }
+        }
+      }
+      resultado.ingredientes = ingredientesSincronizados;
     }
 
     if (comidaInicial?.esReceta || modo === 'receta') {
@@ -456,6 +558,7 @@ function MealEditorModal({
       nota: nuevaNota,
     }));
     setValoresBase({
+      gramos: aNumero(alimento.gramos ?? formulario.gramos),
       calorias: nuevasCalorias,
       proteinas: nuevasProteinas,
       carbohidratos: nuevosCarbohidratos,
@@ -463,6 +566,7 @@ function MealEditorModal({
     });
     setFactorActivo(1);
     setBaseBloqueada(true);
+    setEscalarPorFormulario(false);
     setError('');
     setMarcarFavorito(false);
     setContextoBD(null);
@@ -776,22 +880,65 @@ function MealEditorModal({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="comida-calorias" className="etiqueta-campo">
-                  Calorías (kcal)
-                </label>
-                <input
-                  id="comida-calorias"
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="1"
-                  value={formulario.calorias}
-                  onChange={(evento) => actualizarCampo('calorias', evento.target.value)}
-                  placeholder="520"
-                  className="campo-base"
-                />
-              </div>
+              {ingredientes.length === 0 ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="comida-calorias" className="etiqueta-campo">
+                      Calorías (kcal)
+                    </label>
+                    <input
+                      id="comida-calorias"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="1"
+                      value={formulario.calorias}
+                      onChange={(evento) =>
+                        actualizarCampo('calorias', evento.target.value)
+                      }
+                      placeholder="520"
+                      className="campo-base"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="comida-gramos" className="etiqueta-campo">
+                      Peso (g) <span className="font-normal text-slate-400">(opcional)</span>
+                    </label>
+                    <input
+                      id="comida-gramos"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="1"
+                      value={formulario.gramos}
+                      onChange={(evento) =>
+                        actualizarCampo('gramos', evento.target.value)
+                      }
+                      placeholder="200"
+                      className="campo-base"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="comida-calorias" className="etiqueta-campo">
+                    Calorías (kcal)
+                  </label>
+                  <input
+                    id="comida-calorias"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="1"
+                    value={formulario.calorias}
+                    onChange={(evento) =>
+                      actualizarCampo('calorias', evento.target.value)
+                    }
+                    placeholder="520"
+                    className="campo-base"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
@@ -855,7 +1002,11 @@ function MealEditorModal({
                   <span className="text-sm font-medium text-slate-700">
                     Ajustar ración
                   </span>
-                  <span className="text-xs text-slate-400">Escala todos los valores</span>
+                  <span className="text-xs text-slate-400">
+                    {puedeEscalar
+                      ? 'Escala todos los valores'
+                      : 'Completa los datos para activar'}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-5 gap-2">
@@ -866,7 +1017,7 @@ function MealEditorModal({
                       onClick={() => aplicarFactor(factor)}
                       disabled={!puedeEscalar}
                       aria-pressed={factorActivo === factor}
-                      className={`min-h-11 rounded-xl border px-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 disabled:cursor-not-allowed disabled:opacity-40 ${
+                      className={`min-h-11 rounded-xl border px-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marca-500 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-25 ${
                         factorActivo === factor
                           ? 'border-marca-600 bg-marca-600 text-white'
                           : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'

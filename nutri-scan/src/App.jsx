@@ -49,6 +49,11 @@ import {
 import { fechaDesdeISO, obtenerFechaLocalISO } from './utils/dateUtils';
 import { calcularPlanNutricional } from './utils/nutritionCalc';
 import {
+  normalizarCardioDia,
+  normalizarHistorialCardio,
+  obtenerClaveDiaCardio,
+} from './utils/cardioUtils';
+import {
   calcularAguaRecomendada,
   construirTextoNotificacionHito,
   evaluarEstadoHitosHidratacion,
@@ -97,19 +102,75 @@ function App() {
     ,
     recargarHidratacion,
   ] = useLocalStorage('hidratacion', {});
+  const [cardioGuardado, setCardioGuardado, , recargarCardio] = useLocalStorage(
+    'cardio',
+    {}
+  );
   const [alertaHitoHidratacion, setAlertaHitoHidratacion] = useState(null);
   const [tickReloj, setTickReloj] = useState(() => Date.now());
   const [imagenesIDB, setImagenesIDB] = useState({});
 
   const perfil = useMemo(() => normalizarPerfil(perfilGuardado), [perfilGuardado]);
 
+  const hoyISO = obtenerFechaLocalISO(new Date(tickReloj));
+
+  const claveCardioHoy = useMemo(
+    () =>
+      obtenerClaveDiaCardio({
+        ahora: new Date(tickReloj),
+        horaDespertar: perfil.horaDespertar,
+        horaDormir: perfil.horaDormir,
+      }),
+    [tickReloj, perfil.horaDespertar, perfil.horaDormir]
+  );
+
+  const claveCardioVista = fecha === hoyISO ? claveCardioHoy : fecha;
+
+  const cardioHistorial = useMemo(
+    () => normalizarHistorialCardio(cardioGuardado),
+    [cardioGuardado]
+  );
+
+  const cardioDiaVista = useMemo(
+    () =>
+      normalizarCardioDia(
+        cardioHistorial[claveCardioVista] || {},
+        perfil.unidadActividad
+      ),
+    [cardioHistorial, claveCardioVista, perfil.unidadActividad]
+  );
+
+  const cardioHoy = useMemo(
+    () =>
+      normalizarCardioDia(
+        cardioHistorial[claveCardioHoy] || {},
+        perfil.unidadActividad
+      ),
+    [cardioHistorial, claveCardioHoy, perfil.unidadActividad]
+  );
+
   const plan = useMemo(
     () =>
       calcularPlanNutricional({
         ...perfil,
+        unidadActividad: cardioDiaVista.unidadActividad,
+        km: cardioDiaVista.km,
+        pasos: cardioDiaVista.pasos,
         fechaInicio: new Date(),
       }),
-    [perfil]
+    [perfil, cardioDiaVista]
+  );
+
+  const planHoy = useMemo(
+    () =>
+      calcularPlanNutricional({
+        ...perfil,
+        unidadActividad: cardioHoy.unidadActividad,
+        km: cardioHoy.km,
+        pasos: cardioHoy.pasos,
+        fechaInicio: new Date(),
+      }),
+    [perfil, cardioHoy]
   );
 
   const comidas = useMemo(
@@ -141,8 +202,25 @@ function App() {
   );
 
   const hidratacionMeta = useMemo(
-    () => calcularAguaRecomendada(perfil),
-    [perfil]
+    () =>
+      calcularAguaRecomendada({
+        ...perfil,
+        unidadActividad: cardioDiaVista.unidadActividad,
+        km: cardioDiaVista.km,
+        pasos: cardioDiaVista.pasos,
+      }),
+    [perfil, cardioDiaVista]
+  );
+
+  const hidratacionMetaHoy = useMemo(
+    () =>
+      calcularAguaRecomendada({
+        ...perfil,
+        unidadActividad: cardioHoy.unidadActividad,
+        km: cardioHoy.km,
+        pasos: cardioHoy.pasos,
+      }),
+    [perfil, cardioHoy]
   );
 
   const hidratacionHistorial = useMemo(
@@ -154,8 +232,6 @@ function App() {
     () => normalizarDiaHidratacion(hidratacionHistorial[fecha] || {}),
     [hidratacionHistorial, fecha]
   );
-
-  const hoyISO = obtenerFechaLocalISO(new Date(tickReloj));
 
   const diaHidratacionHoy = useMemo(
     () => normalizarDiaHidratacion(hidratacionHistorial[hoyISO] || {}),
@@ -187,7 +263,7 @@ function App() {
   const estadoHitosHoy = useMemo(
     () =>
       evaluarEstadoHitosHidratacion({
-        totalMl: hidratacionMeta.totalMl,
+        totalMl: hidratacionMetaHoy.totalMl,
         consumidoMl: diaHidratacionHoy.consumidoMl,
         horaDespertar: perfil.horaDespertar,
         horaDormir: perfil.horaDormir,
@@ -196,7 +272,7 @@ function App() {
         notificados: diaHidratacionHoy.notificados,
       }),
     [
-      hidratacionMeta.totalMl,
+      hidratacionMetaHoy.totalMl,
       diaHidratacionHoy.consumidoMl,
       diaHidratacionHoy.notificados,
       perfil.horaDespertar,
@@ -309,7 +385,7 @@ function App() {
     const hito = estadoHitosHoy.hitoANotificar;
     const texto = construirTextoNotificacionHito(hito, {
       consumidoMl: diaHidratacionHoy.consumidoMl,
-      totalObjetivoMl: hidratacionMeta.totalMl,
+      totalObjetivoMl: hidratacionMetaHoy.totalMl,
       sexo: perfil.sexo,
     });
 
@@ -348,7 +424,7 @@ function App() {
     estadoHitosHoy,
     hoyISO,
     diaHidratacionHoy.consumidoMl,
-    hidratacionMeta.totalMl,
+    hidratacionMetaHoy.totalMl,
     perfil.notificacionesHidratacion,
     perfil.sexo,
     setHidratacionGuardada,
@@ -896,6 +972,53 @@ function App() {
     [fecha, setHidratacionGuardada]
   );
 
+  const guardarCardioDia = useCallback(
+    (datosCardio = {}) => {
+      const diaNormalizado = normalizarCardioDia(
+        datosCardio,
+        perfil.unidadActividad
+      );
+      let mapaActualizado = {};
+
+      const resultado = setCardioGuardado((anterior) => {
+        const mapa = normalizarHistorialCardio(anterior);
+        mapaActualizado = {
+          ...mapa,
+          [claveCardioVista]: diaNormalizado,
+        };
+        return mapaActualizado;
+      });
+
+      if (resultado && !resultado.ok) {
+        setErrorAlmacenamiento(resultado.error);
+        mostrarAviso('error', resultado.error);
+        return resultado;
+      }
+
+      if (estaDisponibleIDB()) {
+        guardarColeccionIDB('nutriscan_cardio', mapaActualizado);
+      }
+
+      if (diaNormalizado.unidadActividad !== perfil.unidadActividad) {
+        setPerfilGuardado((anterior) =>
+          normalizarPerfil({
+            ...normalizarPerfil(anterior),
+            unidadActividad: diaNormalizado.unidadActividad,
+          })
+        );
+      }
+
+      setErrorAlmacenamiento('');
+      return { ok: true, cardio: diaNormalizado };
+    },
+    [
+      claveCardioVista,
+      perfil.unidadActividad,
+      setCardioGuardado,
+      setPerfilGuardado,
+    ]
+  );
+
   const guardarHorarioSueno = useCallback(
     (datosHorario = {}) => {
       const resultado = guardarPerfil({
@@ -916,6 +1039,7 @@ function App() {
     recargarFavoritos();
     recargarPesos();
     recargarHidratacion();
+    recargarCardio();
     setFecha(obtenerFechaLocalISO());
 
     obtenerTodasImagenesIDB().then((mapa) => {
@@ -933,6 +1057,7 @@ function App() {
     recargarFavoritos,
     recargarPesos,
     recargarHidratacion,
+    recargarCardio,
   ]);
 
   return (
@@ -1030,6 +1155,8 @@ function App() {
             <Dashboard
               plan={plan}
               perfil={perfil}
+              cardioDia={cardioDiaVista}
+              onGuardarCardio={guardarCardioDia}
               hidratacionMeta={hidratacionMeta}
               diaHidratacion={diaHidratacion}
               estadoHitos={estadoHitosVista}
@@ -1068,7 +1195,7 @@ function App() {
         {vista === 'progreso' ? (
           <ProgressView
             perfil={perfil}
-            plan={plan}
+            plan={planHoy}
             pesos={pesos}
             comidas={comidas}
             onGuardarPeso={guardarPeso}
