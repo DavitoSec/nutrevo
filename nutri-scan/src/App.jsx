@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  ShieldCheck,
   Target,
   X,
 } from 'lucide-react';
-import NutrEvoLogo from './components/NutrEvoLogo';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import MealScanner from './components/MealScanner';
@@ -1066,25 +1064,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur">
-        <div className="contenedor-app flex min-h-16 items-center gap-3">
-          <NutrEvoLogo className="h-11 w-11 shrink-0 rounded-2xl shadow-sm" />
-
-          <div className="min-w-0">
-            <p className="truncate text-lg font-bold tracking-tight text-slate-900">
-              Nutrevo
-            </p>
-            <p className="truncate text-xs text-slate-500">Calorías y macros con IA</p>
-          </div>
-
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-marca-50 px-2.5 py-1 text-[10px] font-semibold text-marca-700 ring-1 ring-inset ring-marca-200">
-            <ShieldCheck size={13} aria-hidden="true" />
-            Local
-          </span>
-        </div>
-      </header>
-
-      <main className="contenedor-app pb-32 pt-5">
+      <main className="contenedor-app pb-32 pt-[calc(env(safe-area-inset-top,0px)+1.25rem)]">
         {errorAlmacenamiento ? (
           <section
             role="alert"
